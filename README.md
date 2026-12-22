@@ -6,7 +6,7 @@ Live sound, drawn as light over whatever is on your screen, fullscreen video inc
 
 Wavelay is an overlay for [Omarchy](https://omarchy.org) and other Hyprland desktops. It listens to what your computer is playing, never to the microphone, and sits on the layer above every window. Clicks and keys go straight through it to the video below. When the sound stops it fades away, and uses no CPU until there is sound again.
 
-## Seven pictures, five palettes
+## Seven pictures, six palettes
 
 ![Horizon, line, bars, wave, spectrogram and orbit](docs/styles.jpg)
 
@@ -24,13 +24,23 @@ One picture turns into the next in a front of light: a wind from the side, a rin
 
 ![Horizon turning into Orbit](docs/transition.jpg)
 
+### The song and the time
+
+What's playing stands at the foot of the picture, title and artist, with a hair of light under it for how far the song is. When the song changes, the old title scatters into grains of light and the new one gathers out of them. In the corner above are the time and the moon in tonight's phase, as seen from the northern half of the Earth.
+
+![Northern lights in an album's colors, with the song, the clock and the moon](docs/song.jpg)
+
+With *Pulse with the music* they take the palette's colors, and every letter lights up with its own part of the spectrum; without it they stand still. They share an opacity, a size, and how dark it gets behind them, so they can be read over the brightest clouds.
+
+The title comes from any music player that speaks MPRIS, such as Spotifast, Spotify, or VLC. Browsers are left out on purpose, as they'd show the name of the video instead of the song.
+
 ### Auto
 
 Press `A`, and Wavelay changes the picture by itself every so many seconds, waiting for the next beat if you like. Pick which pictures take part, whether they come in order or at random, and whether the colors change along.
 
 ### Colors of your own
 
-The palettes are northern lights, sunrise, your Omarchy theme (live), white, and rainbow. Press `N` to make your own from the colors that are showing: five colors from bass to treble, each picked by eye or typed in as `#RRGGBB`. Make as many as you like. It's all light, so a dark color glows rather than darkens.
+The palettes are northern lights, sunrise, your Omarchy theme (live), white, rainbow, and album cover, which takes the colors of each song from its cover. Press `N` to make your own from the colors that are showing: five colors from bass to treble, each picked by eye or typed in as `#RRGGBB`. Make as many as you like. It's all light, so a dark color glows rather than darkens.
 
 ![Making a palette](docs/colors.jpg)
 
@@ -70,6 +80,9 @@ Every number can be typed in too. Click it or press `Tab`, type, and press `Ente
 | `A` | Change the picture by itself |
 | `C` | Next palette |
 | `N` `E` | Make a palette, edit your own |
+| `T` `L` | Show or hide the song's title, its progress |
+| `K` `O` | Show or hide the clock, the moon |
+| `P` | Let them pulse with the music |
 | `Tab` | Type in numbers |
 | `+` `-` | Opacity |
 | `D` | Darken the video behind the picture |
@@ -88,7 +101,11 @@ A running overlay also takes commands, for scripts and key bindings:
 
 ```sh
 wavelay style next        # or a name: aurora, bars, line, wave, spectrogram, horizon, orbit
-wavelay palette sunrise   # or the name of one of your own
+wavelay palette sunrise   # also: cover, or the name of one of your own
+wavelay title 40          # the song's title at 40 % opacity; also: on, off
+wavelay title-size 150    # half as large again
+wavelay title-shade 70    # darker behind title and clock
+wavelay pulse off         # also: on; the same for: progress, clock, moon
 wavelay auto 45           # change every 45 seconds; also: on, off
 wavelay opacity -10
 wavelay screen
@@ -102,6 +119,7 @@ wavelay --help
 
 - It follows the default output. If a program plays to another one, Wavelay doesn't hear it.
 - It needs a Wayland compositor with layer-shell and a GPU with OpenGL. A 2015 Intel HD 520 draws a picture filling a 1080p screen at about 60 frames per second beside a browser; very large pictures are drawn a little smaller and scaled up.
+- It only goes online for the album cover palette, and only while that is chosen: it then loads the cover from the address the music player gives, and keeps nothing but the colors.
 - Settings are in `~/.config/wavelay/wavelay.conf`.
 - The interface is in English and German, following Omarchy's language.
 

@@ -52,7 +52,7 @@ QStringList Backend::styleNames() {
     return {"aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit"};
 }
 
-QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "white", "rainbow"}; }
+QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "white", "rainbow", "cover"}; }
 
 void Backend::load() {
     // Whatever a hand-edited file holds goes through the same limits as the UI.
@@ -82,6 +82,14 @@ void Backend::load() {
     setSensitivity(m_settings.value("sensitivity", 0).toDouble());
     setSmoothness(m_settings.value("smoothness", .5).toDouble());
     setDelay(m_settings.value("delay", 0).toInt());
+    setShowTitle(m_settings.value("title", true).toBool());
+    setTitleOpacity(m_settings.value("titleOpacity", .8).toDouble());
+    setTitleSize(m_settings.value("titleSize", 1).toDouble());
+    setTitleShade(m_settings.value("titleShade", .4).toDouble());
+    setTitlePulse(m_settings.value("titlePulse", true).toBool());
+    setShowClock(m_settings.value("clock", true).toBool());
+    setShowProgress(m_settings.value("progress", true).toBool());
+    setShowMoon(m_settings.value("moon", true).toBool());
     setRegion(QRectF(m_settings.value("x", DefaultRegion.x()).toDouble(),
                      m_settings.value("y", DefaultRegion.y()).toDouble(),
                      m_settings.value("width", DefaultRegion.width()).toDouble(),
@@ -121,6 +129,14 @@ void Backend::save() {
     m_settings.setValue("sensitivity", m_sensitivity);
     m_settings.setValue("smoothness", m_smoothness);
     m_settings.setValue("delay", m_delay);
+    m_settings.setValue("title", m_showTitle);
+    m_settings.setValue("titleOpacity", m_titleOpacity);
+    m_settings.setValue("titleSize", m_titleSize);
+    m_settings.setValue("titleShade", m_titleShade);
+    m_settings.setValue("titlePulse", m_titlePulse);
+    m_settings.setValue("clock", m_showClock);
+    m_settings.setValue("progress", m_showProgress);
+    m_settings.setValue("moon", m_showMoon);
     m_settings.setValue("x", m_region.x());
     m_settings.setValue("y", m_region.y());
     m_settings.setValue("width", m_region.width());
@@ -137,6 +153,14 @@ void Backend::resetSettings() {
     setSensitivity(0);
     setSmoothness(.5);
     setDelay(0);
+    setShowTitle(true);
+    setTitleOpacity(.8);
+    setTitleSize(1);
+    setTitleShade(.4);
+    setTitlePulse(true);
+    setShowClock(true);
+    setShowProgress(true);
+    setShowMoon(true);
     setRegion(DefaultRegion);
     setAutoMode(false);
     setAutoSeconds(30);
@@ -347,9 +371,14 @@ void Backend::autoNext() {
         }
     }
     setStyle(next);
-    if (m_autoColors) {
-        const int step = m_autoShuffle ? 1 + QRandomGenerator::global()->bounded(paletteCount() - 1) : 1;
-        setPalette((m_palette + step) % paletteCount());
+    // The cover's colors change with the song, and are only fetched when they
+    // were asked for, so they neither give way to others nor come up here.
+    if (m_autoColors && m_palette != CoverPalette) {
+        QList<int> palettes;
+        for (int i = 1; i < paletteCount(); ++i)
+            if (const int palette = (m_palette + i) % paletteCount(); palette != CoverPalette)
+                palettes << palette;
+        setPalette(m_autoShuffle ? palettes.at(QRandomGenerator::global()->bounded(palettes.size())) : palettes.first());
     }
 }
 
@@ -390,6 +419,73 @@ void Backend::setSmoothness(qreal smoothness) {
     m_smoothness = smoothness;
     m_saveSoon.start();
     emit smoothnessChanged();
+}
+
+void Backend::setShowTitle(bool show) {
+    if (show == m_showTitle)
+        return;
+    m_showTitle = show;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setTitleOpacity(qreal opacity) {
+    opacity = std::isfinite(opacity) ? std::clamp(opacity, .05, 1.) : .8;
+    if (opacity == m_titleOpacity)
+        return;
+    m_titleOpacity = opacity;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setTitleSize(qreal size) {
+    size = std::isfinite(size) ? std::clamp(size, .5, 3.) : 1;
+    if (size == m_titleSize)
+        return;
+    m_titleSize = size;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setTitleShade(qreal shade) {
+    shade = std::isfinite(shade) ? std::clamp(shade, 0., 1.) : .4;
+    if (shade == m_titleShade)
+        return;
+    m_titleShade = shade;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setTitlePulse(bool pulse) {
+    if (pulse == m_titlePulse)
+        return;
+    m_titlePulse = pulse;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setShowClock(bool show) {
+    if (show == m_showClock)
+        return;
+    m_showClock = show;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setShowProgress(bool show) {
+    if (show == m_showProgress)
+        return;
+    m_showProgress = show;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setShowMoon(bool show) {
+    if (show == m_showMoon)
+        return;
+    m_showMoon = show;
+    m_saveSoon.start();
+    emit titleChanged();
 }
 
 void Backend::setDelay(int milliseconds) {
@@ -572,6 +668,36 @@ bool Backend::command(const QString &line, QString *problem) {
         } else {
             return fail("auto takes on, off, or a number of seconds");
         }
+    } else if (verb == "title") {
+        if (argument == "on" || argument == "off" || argument.isEmpty()) {
+            setShowTitle(argument.isEmpty() ? !m_showTitle : argument == "on");
+        } else if (number(m_titleOpacity * 100, &value)) {
+            setTitleOpacity(value / 100);
+            setShowTitle(true);
+        } else {
+            return fail("title takes on, off, or an opacity in percent");
+        }
+    } else if (verb == "title-size") {
+        if (!number(m_titleSize * 100, &value))
+            return fail("title-size takes a percentage, such as 150, +10 or -10");
+        setTitleSize(value / 100);
+    } else if (verb == "title-shade") {
+        if (!number(m_titleShade * 100, &value))
+            return fail("title-shade takes a percentage, such as 60, +10 or -10");
+        setTitleShade(value / 100);
+    } else if (verb == "pulse" || verb == "clock" || verb == "progress" || verb == "moon") {
+        if (argument != "on" && argument != "off" && !argument.isEmpty())
+            return fail(verb + " takes on or off");
+        const bool on = verb == "pulse" ? m_titlePulse : verb == "clock" ? m_showClock : verb == "progress" ? m_showProgress : m_showMoon;
+        const bool wanted = argument.isEmpty() ? !on : argument == "on";
+        if (verb == "pulse")
+            setTitlePulse(wanted);
+        else if (verb == "clock")
+            setShowClock(wanted);
+        else if (verb == "progress")
+            setShowProgress(wanted);
+        else
+            setShowMoon(wanted);
     } else if (verb == "delay") {
         if (!number(m_delay, &value))
             return fail("delay takes milliseconds, such as 200, +50 or -50");

@@ -1,3 +1,8 @@
+#include <QBuffer>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -10,7 +15,10 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 #include <cmath>
 #include <thread>
@@ -18,8 +26,11 @@
 #include "analyzer.h"
 #include "audiotexture.h"
 #include "backend.h"
+#include "cover.h"
 #include "demo.h"
 #include "instance.h"
+#include "moon.h"
+#include "nowplaying.h"
 #include "ring.h"
 #include "theme.h"
 #include "translator.h"
@@ -182,6 +193,78 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     }
     return found;
 }
+
+// A session bus of its own, so the tests neither see the desktop's players nor
+// show up among them.
+class PrivateBus {
+public:
+    PrivateBus() {
+        m_daemon.start("dbus-daemon", {"--session", "--nofork", "--print-address"});
+        if (m_daemon.waitForStarted() && m_daemon.waitForReadyRead())
+            m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+    }
+    ~PrivateBus() {
+        for (const QString &name : m_names)
+            QDBusConnection::disconnectFromBus(name);
+        m_daemon.kill();
+        m_daemon.waitForFinished();
+    }
+    QDBusConnection connect() {
+        static int count = 0;
+        m_names << "test" + QString::number(++count);
+        return QDBusConnection::connectToBus(m_address, m_names.last());
+    }
+
+private:
+    QProcess m_daemon;
+    QString m_address;
+    QStringList m_names;
+};
+
+class FakePlayer : public QDBusVirtualObject {
+public:
+    FakePlayer(const QDBusConnection &bus, const QString &name) : m_bus(bus), m_service("org.mpris.MediaPlayer2." + name) {
+        m_bus.registerVirtualObject("/org/mpris/MediaPlayer2", this);
+        m_bus.registerService(m_service);
+    }
+    void leave() { m_bus.unregisterService(m_service); }
+    void setTimes(double position, double length) {
+        m_position = qlonglong(position * 1e6);
+        m_length = qlonglong(length * 1e6);
+    }
+    void seek(double position) {
+        m_position = qlonglong(position * 1e6);
+        auto signal = QDBusMessage::createSignal("/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked");
+        signal << m_position;
+        m_bus.send(signal);
+    }
+    void play(const QString &title, const QStringList &artists) {
+        m_values["Metadata"] = QVariantMap{{"xesam:title", title}, {"xesam:artist", artists}, {"mpris:length", m_length}, {"mpris:artUrl", "file:///" + title}};
+        m_values["PlaybackStatus"] = "Playing";
+        tell(m_values);
+    }
+    void setStatus(const QString &status) {
+        m_values["PlaybackStatus"] = status;
+        tell({{"PlaybackStatus", status}});
+    }
+    QString introspect(const QString &) const override { return {}; }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override {
+        if (message.member() == "Get")
+            return bus.send(message.createReply(QVariant::fromValue(QDBusVariant(m_position))));
+        return message.member() == "GetAll" && bus.send(message.createReply(m_values));
+    }
+
+private:
+    void tell(const QVariantMap &values) {
+        auto signal = QDBusMessage::createSignal("/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged");
+        signal << "org.mpris.MediaPlayer2.Player" << values << QStringList();
+        m_bus.send(signal);
+    }
+    QDBusConnection m_bus;
+    QString m_service;
+    qlonglong m_position = 0, m_length = 0;
+    QVariantMap m_values{{"PlaybackStatus", "Stopped"}};
+};
 
 } // namespace
 
@@ -383,6 +466,28 @@ private slots:
         QCOMPARE(backend.opacity(), .05);
         QVERIFY(backend.command("delay 99999", &problem));
         QCOMPARE(backend.delay(), 3000);
+        QVERIFY(backend.command("title 30", &problem));
+        QCOMPARE(backend.titleOpacity(), .3);
+        QVERIFY(backend.command("title off", &problem));
+        QVERIFY(!backend.showTitle());
+        QVERIFY(!backend.command("title loud", &problem));
+        QVERIFY(backend.command("title-size 150", &problem));
+        QCOMPARE(backend.titleSize(), 1.5);
+        QVERIFY(backend.command("title-size 900", &problem));
+        QCOMPARE(backend.titleSize(), 3.);
+        QVERIFY(backend.command("title-shade 100", &problem));
+        QCOMPARE(backend.titleShade(), 1.);
+        QVERIFY(backend.command("pulse off", &problem));
+        QVERIFY(!backend.titlePulse());
+        QVERIFY(backend.command("clock", &problem));
+        QVERIFY(!backend.showClock());
+        QVERIFY(!backend.command("clock noon", &problem));
+        QVERIFY(backend.command("progress off", &problem));
+        QVERIFY(!backend.showProgress());
+        QVERIFY(backend.command("moon off", &problem));
+        QVERIFY(!backend.showMoon());
+        QVERIFY(backend.command("palette cover", &problem));
+        QCOMPARE(backend.palette(), int(Backend::CoverPalette));
         QVERIFY(backend.command("edit", &problem));
         QVERIFY(backend.editing());
         QSignalSpy quit(&backend, &Backend::quitRequested);
@@ -572,6 +677,152 @@ private slots:
             backend.tick(1 / 60.);
         }
         QVERIFY(backend.level() > .05);
+    }
+
+    void songComesFromMusicPlayersOnly() {
+        for (const char *name : {"spotifast", "spotify", "mpv", "vlc.instance12"})
+            QVERIFY2(NowPlaying::isMusicPlayer(QString("org.mpris.MediaPlayer2.") + name), name);
+        for (const char *name : {"chromium.instance7", "firefox.instance_1", "brave.instance3", "playerctld"})
+            QVERIFY2(!NowPlaying::isMusicPlayer(QString("org.mpris.MediaPlayer2.") + name), name);
+        QVERIFY(!NowPlaying::isMusicPlayer("org.example.spotifast"));
+    }
+
+    void songFollowsThePlayers() {
+        PrivateBus bus;
+        FakePlayer browser(bus.connect(), "chromium.instance1"), music(bus.connect(), "spotifast");
+        browser.play("ISS live", {"Someone"});
+        music.play("First  Song", {"Ann", "Ben", "Ben"}); // Already playing when it's asked.
+        NowPlaying now;
+        QSignalSpy changes(&now, &NowPlaying::changed);
+        now.start(bus.connect());
+        QTRY_COMPARE(now.title(), QString("First Song"));
+        QCOMPARE(now.artist(), QString("Ann, Ben"));
+
+        // Between two songs the player stops for a moment; that's one change.
+        music.setStatus("Stopped");
+        QTest::qWait(100);
+        music.play("Second <b>Song</b>", {"Cleo"});
+        QTRY_COMPARE(now.title(), QString("Second <b>Song</b>"));
+        QCOMPARE(now.artist(), QString("Cleo"));
+        QCOMPARE(changes.count(), 2);
+
+        // A second player takes over, and gives back when it pauses.
+        FakePlayer other(bus.connect(), "mpv");
+        other.play("Film music", {});
+        QTRY_COMPARE(now.title(), QString("Film music"));
+        QCOMPARE(now.artist(), QString());
+        other.setStatus("Paused");
+        QTRY_COMPARE(now.title(), QString("Second <b>Song</b>"));
+
+        // Never the browser, not even when it's the only one left.
+        music.leave();
+        QTRY_COMPARE_WITH_TIMEOUT(now.title(), QString(), 4000);
+    }
+
+    void songSaysHowFarItIs() {
+        PrivateBus bus;
+        FakePlayer music(bus.connect(), "spotifast");
+        music.setTimes(50, 200);
+        music.play("Song", {"Ann"});
+        NowPlaying now;
+        now.start(bus.connect());
+        QTRY_VERIFY(now.measured());
+        QCOMPARE(now.art(), QString("file:///Song"));
+        // The position is asked for a moment after the song.
+        auto near = [&](double progress) {
+            now.tick(10);
+            return std::abs(now.progress() - progress) < .02;
+        };
+        QTRY_VERIFY(near(.25));
+        music.seek(150);
+        QTRY_VERIFY(near(.75));
+        music.setTimes(150, 200);
+        music.setStatus("Paused");
+        QTRY_VERIFY(now.title().isEmpty());
+        QVERIFY(!now.measured());
+
+        // It counts on by itself, glides back for the next song, and says
+        // nothing about a stream without an end.
+        NowPlaying alone;
+        alone.setSong("One", "", {}, 10);
+        for (int i = 0; i < 90; ++i)
+            alone.tick(.1);
+        QVERIFY(std::abs(alone.progress() - .9) < .01);
+        alone.setSong("Two", "", {}, 100);
+        alone.tick(.02);
+        QVERIFY(alone.progress() > .5);
+        for (int i = 0; i < 40; ++i)
+            alone.tick(.05);
+        QVERIFY(alone.progress() < .05);
+        alone.setSong("Radio", "");
+        QVERIFY(!alone.measured());
+    }
+
+    void coverGivesItsColors() {
+        auto painted = [](const QList<QColor> &stripes) {
+            QImage image(300, 300, QImage::Format_RGB32);
+            for (int x = 0; x < 300; ++x)
+                for (int y = 0; y < 300; ++y)
+                    image.setPixelColor(x, y, stripes[x * stripes.size() / 300]);
+            return image;
+        };
+        auto hasHue = [](const QStringList &colors, int hue) {
+            return std::any_of(colors.begin(), colors.end(), [&](const QString &name) {
+                const int apart = std::abs(QColor(name).hsvHue() - hue);
+                return std::min(apart, 360 - apart) < 20;
+            });
+        };
+        const QStringList three = Cover::colorsOf(painted({QColor("#7a1010"), QColor("#0a5a20"), QColor("#101a70")}));
+        QCOMPARE(three.size(), 5);
+        for (int hue : {0, 135, 234})
+            QVERIFY2(hasHue(three, hue), qPrintable(three.join(' ')));
+        // Any cover glows, a gloomy one too, and a gray one stays without color.
+        for (const QStringList &colors : {three, Cover::colorsOf(painted({QColor("#200404")})), Cover::colorsOf(painted({Qt::black, Qt::gray}))}) {
+            QCOMPARE(colors.size(), 5);
+            for (const QString &name : colors)
+                QVERIFY2(QColor(name).value() > 190, qPrintable(name));
+        }
+        for (const QString &name : Cover::colorsOf(painted({Qt::black, Qt::gray})))
+            QVERIFY(QColor(name).hsvSaturation() < 50);
+        QVERIFY(Cover::colorsOf({}).isEmpty());
+
+        // Over the network, as Spotify's come.
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        painted({QColor("#d02020")}).save(&buffer, "PNG");
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&png, socket] {
+                const bool found = socket->readAll().startsWith("GET /cover ");
+                socket->write(found ? "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(png.size()) + "\r\n\r\n" + png
+                                    : QByteArray("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+                socket->disconnectFromHost();
+            });
+        });
+        const QString address = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        Cover cover;
+        cover.setUrl(QUrl(address + "missing"));
+        cover.setUrl(QUrl(address + "cover")); // Skipped to the next song.
+        QTRY_COMPARE(cover.colors().size(), 5);
+        QVERIFY(hasHue(cover.colors(), 0));
+        cover.setUrl(QUrl(address + "missing"));
+        QTRY_VERIFY(cover.colors().isEmpty());
+        cover.setUrl(QUrl("ftp://example.invalid/cover"));
+        QVERIFY(cover.colors().isEmpty());
+    }
+
+    void moonKeepsItsPhases() {
+        auto at = [](int y, int m, int d, int h, int min) { return moonPhase(QDateTime(QDate(y, m, d), QTime(h, min), QTimeZone::UTC)); };
+        auto apart = [](double a, double b) { return std::abs(a - b - std::round(a - b)); };
+        // Known new moons, a first quarter, and full moons; an hour is 0.0014.
+        QVERIFY(apart(at(2000, 1, 6, 18, 14), 0) < .003);
+        QVERIFY(apart(at(2000, 1, 14, 13, 34), .25) < .003);
+        QVERIFY(apart(at(2000, 1, 21, 4, 40), .5) < .003);
+        QVERIFY(apart(at(2024, 4, 8, 18, 21), 0) < .003); // An eclipse of the sun.
+        QVERIFY(apart(at(2024, 4, 23, 23, 49), .5) < .003);
     }
 
     void instanceAnswers() {
@@ -804,6 +1055,9 @@ private slots:
         Backend backend(&demo.ring(), dir.filePath("wavelay.conf"));
         backend.wake();
 
+        NowPlaying nowPlaying;
+        nowPlaying.setSong("One", "Somebody", {}, 60);
+        Cover cover;
         QQmlApplicationEngine engine;
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
@@ -813,6 +1067,8 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("nowPlaying", &nowPlaying);
+        engine.rootContext()->setContextProperty("cover", &cover);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -950,7 +1206,7 @@ private slots:
 
         // A palette of one's own: made, picked by eye, typed in, named, deleted.
         QTest::keyClick(window, Qt::Key_N);
-        QCOMPARE(backend.palette(), 5);
+        QCOMPARE(backend.palette(), 6);
         QTRY_VERIFY(item(root, "editor"));
         QTest::qWait(50);
         QVERIFY(!item(root, "styles") && !item(root, "style0")->isVisible());
@@ -989,9 +1245,9 @@ private slots:
         QTRY_VERIFY(item(root, "removePalette"));
         QTest::qWait(50);
         click("removePalette");
-        QCOMPARE(backend.paletteCount(), 6); // It asks first.
+        QCOMPARE(backend.paletteCount(), 7); // It asks first.
         click("removePalette");
-        QCOMPARE(backend.paletteCount(), 5);
+        QCOMPARE(backend.paletteCount(), 6);
         QCOMPARE(backend.palette(), 0);
         QTRY_VERIFY(!item(root, "editor"));
 
@@ -1003,6 +1259,76 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!stage->property("changing").toBool(), 4000);
         QVERIFY(first->isVisible() != second->isVisible());
         QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 6);
+
+        // The song's name has an opacity of its own, and changes with the song.
+        auto *song = item(root, "songTitle"), *one = item(song, "firstTitle"), *two = item(song, "secondTitle");
+        QVERIFY(song && one && two);
+        QTRY_VERIFY(!song->property("changing").toBool());
+        auto reading = [&] { return (one->isVisible() ? one : two)->property("title").toString(); };
+        QCOMPARE(reading(), QString("One"));
+        backend.setOpacity(.2);
+        backend.setTitleOpacity(.4);
+        QTRY_COMPARE(song->opacity(), 1.);
+        // Larger words, and darkness behind them.
+        const double small = one->isVisible() ? one->height() : two->height();
+        backend.setTitleSize(2);
+        QTRY_VERIFY((one->isVisible() ? one : two)->height() > small + 10);
+        backend.setTitleSize(1);
+        auto *cloud = item(song, "cloud");
+        QVERIFY(cloud && cloud->isVisible() && cloud->width() > one->width());
+        backend.setTitleShade(0);
+        QTRY_VERIFY(!cloud->isVisible());
+        QTest::keyClick(window, Qt::Key_P);
+        QVERIFY(!backend.titlePulse());
+        QTRY_COMPARE(song->property("pulse").toDouble(), 0.);
+
+        // A line for how far the song is, as long as somebody knows.
+        auto *line = item(song, "progress");
+        QVERIFY(line && line->isVisible());
+        nowPlaying.setSong("Radio", "Everybody");
+        QTRY_VERIFY(!line->isVisible());
+        nowPlaying.setSong("Four", "Everybody", {}, 60);
+        QTRY_VERIFY(line->isVisible());
+        QTRY_VERIFY(line->property("reveal").toDouble() > 0);
+        QTest::keyClick(window, Qt::Key_L);
+        QVERIFY(!backend.showProgress());
+        QTRY_VERIFY(!line->isVisible());
+
+        // The cover's colors come and go with the cover.
+        backend.setPalette(Backend::CoverPalette);
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(QColor("#c01010"));
+        cover.setImage(red);
+        QTRY_COMPARE_WITH_TIMEOUT(stage->property("color2").value<QColor>(), QColor(cover.colors()[2]), 3000);
+        cover.setImage({});
+        QTRY_COMPARE_WITH_TIMEOUT(stage->property("color2").value<QColor>(), QColor("#2fa6ff"), 3000);
+
+        // The moon moves into the corner when the clock leaves it.
+        auto *moon = item(root, "moon");
+        QVERIFY(moon && moon->isVisible());
+        const double beside = moon->x();
+
+        // The time stands in the corner.
+        auto *clock = item(root, "clock");
+        QVERIFY(clock && clock->isVisible());
+        QVERIFY(clock->property("title").toString().contains(':'));
+        QTest::keyClick(window, Qt::Key_K);
+        QVERIFY(!backend.showClock());
+        QTRY_VERIFY(!clock->isVisible());
+        QTRY_VERIFY(moon->x() > beside + 20);
+        QTest::keyClick(window, Qt::Key_O);
+        QTRY_VERIFY(!moon->isVisible());
+
+        nowPlaying.setSong("Two", "");
+        QTRY_VERIFY(one->isVisible() && two->isVisible());
+        nowPlaying.setSong("Three", "Everybody"); // In the middle of the change.
+        QTRY_VERIFY_WITH_TIMEOUT(one->isVisible() != two->isVisible(), 6000);
+        QCOMPARE(reading(), QString("Three"));
+        QTest::keyClick(window, Qt::Key_T);
+        QVERIFY(!backend.showTitle());
+        QTRY_VERIFY(!song->isVisible());
+        QTest::keyClick(window, Qt::Key_T);
+        QTRY_VERIFY(song->isVisible());
 
         QSignalSpy quit(&backend, &Backend::quitRequested);
         QTest::keyClick(window, Qt::Key_Q);

@@ -15,7 +15,7 @@ Rectangle {
     signal full()
 
     readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit")]
-    readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("White"), qsTr("Rainbow")]
+    readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("White"), qsTr("Rainbow"), qsTr("Album cover")]
 
     // The picture stays the same while its colors are being picked.
     onEditedPaletteChanged: backend.autoHeld = editedPalette >= 0
@@ -312,6 +312,85 @@ Rectangle {
                 }
             }
 
+            // The words over the picture.
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                PanelButton {
+                    objectName: "showTitle"
+                    key: "T"
+                    text: qsTr("Song title")
+                    toggle: true
+                    on: backend.showTitle
+                    onClicked: backend.showTitle = !backend.showTitle
+                }
+                PanelButton {
+                    objectName: "showProgress"
+                    key: "L"
+                    text: qsTr("Song progress")
+                    toggle: true
+                    on: backend.showProgress
+                    onClicked: backend.showProgress = !backend.showProgress
+                }
+                PanelButton {
+                    objectName: "showClock"
+                    key: "K"
+                    text: qsTr("Clock")
+                    toggle: true
+                    on: backend.showClock
+                    onClicked: backend.showClock = !backend.showClock
+                }
+                PanelButton {
+                    objectName: "showMoon"
+                    key: "O"
+                    text: qsTr("Moon")
+                    toggle: true
+                    on: backend.showMoon
+                    onClicked: backend.showMoon = !backend.showMoon
+                }
+                PanelButton {
+                    objectName: "titlePulse"
+                    key: "P"
+                    text: qsTr("Pulse with the music")
+                    toggle: true
+                    on: backend.titlePulse
+                    onClicked: backend.titlePulse = !backend.titlePulse
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3
+                columnSpacing: 24
+                uniformCellWidths: true
+                LabeledSlider {
+                    objectName: "titleOpacity"
+                    Layout.fillWidth: true
+                    label: qsTr("Title opacity")
+                    unit: "%"
+                    from: 5; to: 100; keyStep: 5
+                    value: backend.titleOpacity * 100
+                    onMoved: value => backend.titleOpacity = value / 100
+                }
+                LabeledSlider {
+                    objectName: "titleShade"
+                    Layout.fillWidth: true
+                    label: qsTr("Darken behind")
+                    unit: "%"
+                    from: 0; to: 100; keyStep: 5
+                    value: backend.titleShade * 100
+                    onMoved: value => backend.titleShade = value / 100
+                }
+                LabeledSlider {
+                    objectName: "titleSize"
+                    Layout.fillWidth: true
+                    label: qsTr("Title size")
+                    unit: "%"
+                    from: 50; to: 300; keyStep: 10
+                    value: backend.titleSize * 100
+                    onMoved: value => backend.titleSize = value / 100
+                }
+            }
+
             Flow {
                 Layout.fillWidth: true
                 spacing: 6
@@ -335,7 +414,9 @@ Rectangle {
                         "1 – 7", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
                         "C", qsTr("Next colors"), "N", qsTr("New colors"), "E", qsTr("Edit your colors"),
                         "+  −", qsTr("Opacity"), "D", qsTr("Darken video"), "F", qsTr("Fill screen"),
-                        "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"), "Q", qsTr("Quit")
+                        "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"), "T", qsTr("Song title"),
+                        "L", qsTr("Song progress"), "K", qsTr("Clock"), "O", qsTr("Moon"),
+                        "P", qsTr("Pulse with the music")
                     ]
                     delegate: Label {
                         required property int index

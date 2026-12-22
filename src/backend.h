@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDateTime>
 #include <QObject>
 #include <QRectF>
 #include <QSettings>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "analyzer.h"
+#include "moon.h"
 #include "ring.h"
 
 // What the overlay shows and how: the user's settings, kept between runs, and
@@ -23,6 +25,14 @@ class Backend : public QObject {
     Q_PROPERTY(qreal shade READ shade WRITE setShade NOTIFY shadeChanged)
     Q_PROPERTY(qreal sensitivity READ sensitivity WRITE setSensitivity NOTIFY sensitivityChanged)
     Q_PROPERTY(qreal smoothness READ smoothness WRITE setSmoothness NOTIFY smoothnessChanged)
+    Q_PROPERTY(bool showTitle READ showTitle WRITE setShowTitle NOTIFY titleChanged)
+    Q_PROPERTY(qreal titleOpacity READ titleOpacity WRITE setTitleOpacity NOTIFY titleChanged)
+    Q_PROPERTY(qreal titleSize READ titleSize WRITE setTitleSize NOTIFY titleChanged)
+    Q_PROPERTY(qreal titleShade READ titleShade WRITE setTitleShade NOTIFY titleChanged)
+    Q_PROPERTY(bool titlePulse READ titlePulse WRITE setTitlePulse NOTIFY titleChanged)
+    Q_PROPERTY(bool showClock READ showClock WRITE setShowClock NOTIFY titleChanged)
+    Q_PROPERTY(bool showProgress READ showProgress WRITE setShowProgress NOTIFY titleChanged)
+    Q_PROPERTY(bool showMoon READ showMoon WRITE setShowMoon NOTIFY titleChanged)
     Q_PROPERTY(int delay READ delay WRITE setDelay NOTIFY delayChanged)
     Q_PROPERTY(QRectF region READ region WRITE setRegion NOTIFY regionChanged)
     Q_PROPERTY(QString screenName READ screenName WRITE setScreenName NOTIFY screenNameChanged)
@@ -59,6 +69,8 @@ public:
     // The names the command line takes, in the order of the number keys.
     static QStringList styleNames();
     static QStringList paletteNames();
+    // The one that takes its colors from the album's cover.
+    static constexpr int CoverPalette = 5;
     int styleCount() const { return styleNames().size(); }
     int builtInPalettes() const { return paletteNames().size(); }
     int paletteCount() const { return builtInPalettes() + m_customPalettes.size(); }
@@ -75,6 +87,27 @@ public:
     void setSensitivity(qreal decibels);
     qreal smoothness() const { return m_smoothness; }
     void setSmoothness(qreal smoothness);
+    // The name of the song that's playing and the time, which share their looks.
+    bool showTitle() const { return m_showTitle; }
+    void setShowTitle(bool show);
+    qreal titleOpacity() const { return m_titleOpacity; }
+    void setTitleOpacity(qreal opacity);
+    // 1 is the usual size.
+    qreal titleSize() const { return m_titleSize; }
+    void setTitleSize(qreal size);
+    // How dark it is behind the words.
+    qreal titleShade() const { return m_titleShade; }
+    void setTitleShade(qreal shade);
+    // Whether the words take the palette's colors and move with the music.
+    bool titlePulse() const { return m_titlePulse; }
+    void setTitlePulse(bool pulse);
+    bool showClock() const { return m_showClock; }
+    void setShowClock(bool show);
+    bool showProgress() const { return m_showProgress; }
+    void setShowProgress(bool show);
+    bool showMoon() const { return m_showMoon; }
+    void setShowMoon(bool show);
+    Q_INVOKABLE static double moonPhase(const QDateTime &when) { return ::moonPhase(when); }
     int delay() const { return m_delay; }
     void setDelay(int milliseconds);
     // In fractions of the screen, so it fits any screen it moves to.
@@ -151,6 +184,7 @@ signals:
     void sensitivityChanged();
     void smoothnessChanged();
     void delayChanged();
+    void titleChanged();
     void regionChanged();
     void screenNameChanged();
     void editingChanged();
@@ -187,6 +221,14 @@ private:
     bool m_firstRun;
     int m_style = 0, m_palette = 0, m_delay = 0;
     qreal m_opacity = .85, m_shade = 0, m_sensitivity = 0, m_smoothness = .5;
+    bool m_showTitle = true;
+    qreal m_titleOpacity = .8;
+    qreal m_titleSize = 1;
+    qreal m_titleShade = .4;
+    bool m_titlePulse = true;
+    bool m_showClock = true;
+    bool m_showProgress = true;
+    bool m_showMoon = true;
     QRectF m_region;
     QString m_screenName;
     QList<Palette> m_customPalettes;

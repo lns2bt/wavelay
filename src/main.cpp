@@ -14,8 +14,10 @@
 #include "audiotexture.h"
 #include "backend.h"
 #include "capture.h"
+#include "cover.h"
 #include "demo.h"
 #include "instance.h"
+#include "nowplaying.h"
 #include "overlay.h"
 #include "theme.h"
 #include "translator.h"
@@ -31,9 +33,16 @@ Started again, it switches the running overlay to edit mode and back.
 Commands for a running overlay:
   edit              switch edit mode on or off (starts wavelay if it isn't running)
   style <name>      aurora, bars, line, wave, spectrogram, horizon, orbit, next, previous
-  palette <name>    aurora, sunrise, theme, white, rainbow, next, previous, or your own
+  palette <name>    aurora, sunrise, theme, white, rainbow, cover, next, previous, or your own
   auto <n>          change the picture every n seconds; also: on, off
   opacity <n>       in percent: 70, +10, -10
+  title <n>         show the song's title at this opacity in percent; also: on, off
+  title-size <n>    the size of title and clock in percent, 100 being the usual
+  title-shade <n>   how dark it is behind title and clock, in percent
+  pulse <on|off>    let title and clock pulse with the music
+  progress <on|off> show how far the song is
+  clock <on|off>    show the time
+  moon <on|off>     show the moon and its phase
   shade <n>         how much to darken the video behind, in percent
   delay <n>         hold the picture back by milliseconds, for slow speakers
   screen            move to the next screen
@@ -109,10 +118,26 @@ int main(int argc, char *argv[]) {
     Theme theme;
     Capture capture;
     Demo tune;
+    NowPlaying nowPlaying;
+    Cover cover;
     Backend backend(demo ? &tune.ring() : &capture.ring());
     QObject::connect(&backend, &Backend::quitRequested, &app, &QCoreApplication::quit);
     if (demo) {
         tune.start();
+        // Made-up songs too: a screenshot shouldn't tell what its maker listens to.
+        auto play = [&nowPlaying, &cover](int song) {
+            static const char *const songs[] = {"Polar Night", "Sunrise over the Pacific", "Ninety Minutes Around"};
+            static const QColor covers[][3] = {{"#0b3a5e", "#17b890", "#5a2a9c"}, {"#ff7b2e", "#c2185b", "#ffd166"}, {"#123c9c", "#e8e4d8", "#e0452b"}};
+            nowPlaying.setSong(songs[song % 3], "The Demo Tapes", {}, 14);
+            QImage image(3, 1, QImage::Format_RGB32);
+            for (int x = 0; x < 3; ++x)
+                image.setPixelColor(x, 0, covers[song % 3][x]);
+            cover.setImage(image);
+        };
+        play(0);
+        auto *next = new QTimer(&app);
+        QObject::connect(next, &QTimer::timeout, &nowPlaying, [play, song = 0]() mutable { play(++song); });
+        next->start(9000);
         backend.wake();
     } else {
         QObject::connect(&capture, &Capture::failed, &backend, &Backend::setError);
@@ -121,6 +146,14 @@ int main(int argc, char *argv[]) {
         QObject::connect(&backend, &Backend::silenced, &capture, &Capture::listenForSound);
         capture.listenForSound();
         capture.start();
+        // Fetched only while its colors are wanted, and kept through a pause.
+        auto follow = [&] {
+            if (backend.palette() == Backend::CoverPalette && !nowPlaying.title().isEmpty())
+                cover.setUrl(QUrl(nowPlaying.art()));
+        };
+        QObject::connect(&nowPlaying, &NowPlaying::changed, &cover, follow);
+        QObject::connect(&backend, &Backend::paletteChanged, &cover, follow);
+        nowPlaying.start(QDBusConnection::sessionBus());
     }
     // The first start opens ready to be placed, later ones just play.
     if (backend.firstRun() || !words.isEmpty())
@@ -136,6 +169,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("nowPlaying", &nowPlaying);
+    engine.rootContext()->setContextProperty("cover", &cover);
     engine.load(QUrl("qrc:/Main.qml"));
     auto *window = engine.rootObjects().isEmpty() ? nullptr
                                                   : qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());

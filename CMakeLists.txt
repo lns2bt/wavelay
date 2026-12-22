@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(wavelay VERSION 0.2 LANGUAGES CXX)
+project(wavelay VERSION 0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Network Qml Quick QuickControls2 ShaderTools Test)
 find_package(LayerShellQt REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PipeWire REQUIRED IMPORTED_TARGET libpipewire-0.3)
@@ -21,7 +21,7 @@ list(REMOVE_ITEM wavelay_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(wavelay_core STATIC ${wavelay_sources})
 target_include_directories(wavelay_core PUBLIC src)
 target_link_libraries(wavelay_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2
+  Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2
   LayerShellQt::Interface PkgConfig::PipeWire)
 target_compile_definitions(wavelay_core PUBLIC WAVELAY_VERSION="${PROJECT_VERSION}")
 target_compile_options(wavelay_core PUBLIC -Wall -Wextra)

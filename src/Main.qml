@@ -75,6 +75,11 @@ ApplicationWindow {
     Key { sequence: "?"; onActivated: panel.help = !panel.help }
     Key { sequence: "Q"; onActivated: backend.quitRequested() }
     MainKey { sequence: "A"; onActivated: backend.autoMode = !backend.autoMode }
+    MainKey { sequence: "T"; onActivated: backend.showTitle = !backend.showTitle }
+    MainKey { sequence: "K"; onActivated: backend.showClock = !backend.showClock }
+    MainKey { sequence: "L"; onActivated: backend.showProgress = !backend.showProgress }
+    MainKey { sequence: "O"; onActivated: backend.showMoon = !backend.showMoon }
+    MainKey { sequence: "P"; onActivated: backend.titlePulse = !backend.titlePulse }
     MainKey { sequence: "N"; onActivated: panel.newPalette() }
     MainKey { sequence: "E"; onActivated: panel.editPalette() }
     MainKey { sequence: "Tab"; onActivated: panel.firstField(); enabled: backend.editing && !win.typing && panel.editedPalette < 0 && !(win.activeFocusItem instanceof AbstractButton) }
