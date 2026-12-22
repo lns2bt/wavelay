@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wavelay
+Comment=Live sound as light over your screen, fullscreen video included
+Comment[de]=Live-Ton als Lichtspiel über dem Bildschirm, auch über Vollbildvideos
+Exec=wavelay
+Icon=wavelay
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=visualizer;spectrum;equalizer;music;overlay;aurora;
+StartupWMClass=wavelay
