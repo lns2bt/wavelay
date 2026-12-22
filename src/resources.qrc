@@ -3,6 +3,8 @@
         <file>Main.qml</file>
         <file>Stage.qml</file>
         <file>Caption.qml</file>
+        <file>Words.qml</file>
+        <file>WordFrame.qml</file>
         <file>Picture.qml</file>
         <file>RegionFrame.qml</file>
         <file>NumberField.qml</file>

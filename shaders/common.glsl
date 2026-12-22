@@ -28,6 +28,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 color3;
     vec4 color4;
     float pulse;  // How much words take part in the music.
+    float swell;  // And how much with their size and glow, not only their colors.
 };
 layout(binding = 1) uniform sampler2D live;
 layout(binding = 2) uniform sampler2D history;

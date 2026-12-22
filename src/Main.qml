@@ -46,6 +46,7 @@ ApplicationWindow {
         function onEditingChanged() {
             // Done takes what was being typed, and leaves nothing half open.
             root.forceActiveFocus();
+            panel.shift = Qt.point(0, 0);
             if (!backend.editing)
                 panel.editedPalette = -1;
         }
@@ -57,6 +58,9 @@ ApplicationWindow {
     Key { sequence: "5"; onActivated: backend.style = 4 }
     Key { sequence: "6"; onActivated: backend.style = 5 }
     Key { sequence: "7"; onActivated: backend.style = 6 }
+    Key { sequence: "8"; onActivated: backend.style = 7 }
+    Key { sequence: "9"; onActivated: backend.style = 8 }
+    Key { sequence: "0"; onActivated: backend.style = 9 }
     MainKey { sequence: "C"; onActivated: backend.palette = (backend.palette + 1) % backend.paletteCount }
     Key { sequence: "+"; onActivated: backend.opacity += 0.05 }
     Key { sequence: "-"; onActivated: backend.opacity -= 0.05 }
@@ -79,7 +83,8 @@ ApplicationWindow {
     MainKey { sequence: "K"; onActivated: backend.showClock = !backend.showClock }
     MainKey { sequence: "L"; onActivated: backend.showProgress = !backend.showProgress }
     MainKey { sequence: "O"; onActivated: backend.showMoon = !backend.showMoon }
-    MainKey { sequence: "P"; onActivated: backend.titlePulse = !backend.titlePulse }
+    MainKey { sequence: "P"; onActivated: backend.titleColors = !backend.titleColors }
+    MainKey { sequence: "B"; onActivated: backend.titlePulse = !backend.titlePulse }
     MainKey { sequence: "N"; onActivated: panel.newPalette() }
     MainKey { sequence: "E"; onActivated: panel.editPalette() }
     MainKey { sequence: "Tab"; onActivated: panel.firstField(); enabled: backend.editing && !win.typing && panel.editedPalette < 0 && !(win.activeFocusItem instanceof AbstractButton) }
@@ -104,7 +109,7 @@ ApplicationWindow {
 
         Stage {
             objectName: "stage"
-            id: stage
+            id: scene
             x: backend.region.x * root.width
             y: backend.region.y * root.height
             width: backend.region.width * root.width
@@ -113,32 +118,57 @@ ApplicationWindow {
             themeColors: theme.colors
         }
 
+        Words {
+            id: words
+            anchors.fill: parent
+            stage: scene
+        }
+
         RegionFrame {
             objectName: "frame"
             visible: backend.editing
-            x: stage.x
-            y: stage.y
-            width: stage.width
-            height: stage.height
+            x: scene.x
+            y: scene.y
+            width: scene.width
+            height: scene.height
             accent: theme.accent
+        }
+
+        WordFrame {
+            objectName: "titleFrame"
+            visible: backend.editing && backend.showTitle
+            block: words.song
+            accent: theme.accent
+            onMoved: place => backend.titlePlace = place
+        }
+        WordFrame {
+            objectName: "clockFrame"
+            visible: backend.editing && (backend.showClock || backend.showMoon)
+            block: words.clockBlock
+            accent: theme.accent
+            onMoved: place => backend.clockPlace = place
         }
 
         ControlPanel {
             id: panel
             objectName: "panel"
             visible: backend.editing
-            picture: stage
+            picture: scene
             width: Math.min(implicitWidth, root.width - 32)
             // Beside the picture where there's room, over its middle where there isn't.
-            readonly property real above: stage.y
-            readonly property real below: root.height - stage.y - stage.height
+            readonly property real above: scene.y
+            readonly property real below: root.height - scene.y - scene.height
             readonly property real room: height + 32
-            x: Math.round((root.width - width) / 2)
-            y: Math.round(above >= room && above >= below ? stage.y - height - 16
-                          : below >= room ? stage.y + stage.height + 16
+            // It can be dragged aside, off whatever is behind it.
+            property point shift
+            onDragged: (dx, dy) => shift = Qt.point(x + dx - home.x, y + dy - home.y)
+            x: Math.max(0, Math.min(root.width - width, home.x + shift.x))
+            y: Math.max(0, Math.min(root.height - height, home.y + shift.y))
+            readonly property point home: Qt.point(Math.round((root.width - width) / 2), Math.round(above >= room && above >= below ? scene.y - height - 16
+                          : below >= room ? scene.y + scene.height + 16
                           : above > below ? 16
                           : below > 40 ? root.height - height - 16
-                          : (root.height - height) / 2)
+                          : (root.height - height) / 2))
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
             onDone: backend.editing = false

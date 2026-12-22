@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QDateTime>
 #include <QObject>
+#include <QPointF>
 #include <QRectF>
 #include <QSettings>
 #include <QStringList>
@@ -14,6 +15,7 @@
 #include "analyzer.h"
 #include "moon.h"
 #include "ring.h"
+#include "strikes.h"
 
 // What the overlay shows and how: the user's settings, kept between runs, and
 // the sound analyzed once per frame.
@@ -30,6 +32,9 @@ class Backend : public QObject {
     Q_PROPERTY(qreal titleSize READ titleSize WRITE setTitleSize NOTIFY titleChanged)
     Q_PROPERTY(qreal titleShade READ titleShade WRITE setTitleShade NOTIFY titleChanged)
     Q_PROPERTY(bool titlePulse READ titlePulse WRITE setTitlePulse NOTIFY titleChanged)
+    Q_PROPERTY(bool titleColors READ titleColors WRITE setTitleColors NOTIFY titleChanged)
+    Q_PROPERTY(QPointF titlePlace READ titlePlace WRITE setTitlePlace NOTIFY titleChanged)
+    Q_PROPERTY(QPointF clockPlace READ clockPlace WRITE setClockPlace NOTIFY titleChanged)
     Q_PROPERTY(bool showClock READ showClock WRITE setShowClock NOTIFY titleChanged)
     Q_PROPERTY(bool showProgress READ showProgress WRITE setShowProgress NOTIFY titleChanged)
     Q_PROPERTY(bool showMoon READ showMoon WRITE setShowMoon NOTIFY titleChanged)
@@ -98,9 +103,18 @@ public:
     // How dark it is behind the words.
     qreal titleShade() const { return m_titleShade; }
     void setTitleShade(qreal shade);
-    // Whether the words take the palette's colors and move with the music.
+    // Whether the palette's colors move through the words with the music.
+    bool titleColors() const { return m_titleColors; }
+    void setTitleColors(bool colors);
+    // Whether the words swell and glow with it as well.
     bool titlePulse() const { return m_titlePulse; }
     void setTitlePulse(bool pulse);
+    // Where on the screen the song stands, and the clock with the moon: from 0,
+    // flush with the left or the top, to 1, flush with the other side.
+    QPointF titlePlace() const { return m_titlePlace; }
+    void setTitlePlace(const QPointF &place);
+    QPointF clockPlace() const { return m_clockPlace; }
+    void setClockPlace(const QPointF &place);
     bool showClock() const { return m_showClock; }
     void setShowClock(bool show);
     bool showProgress() const { return m_showProgress; }
@@ -211,6 +225,7 @@ private:
     Analyzer m_analyzer;
     std::vector<float> m_leftSamples, m_rightSamples;
     std::vector<qfloat16> m_live, m_history;
+    Strikes m_strikes;
     quint64 m_historyCount = 0;
     double m_historyPhase = 0;
     double m_time = 0;
@@ -225,7 +240,9 @@ private:
     qreal m_titleOpacity = .8;
     qreal m_titleSize = 1;
     qreal m_titleShade = .4;
-    bool m_titlePulse = true;
+    bool m_titleColors = true;
+    bool m_titlePulse = false;
+    QPointF m_titlePlace, m_clockPlace;
     bool m_showClock = true;
     bool m_showProgress = true;
     bool m_showMoon = true;

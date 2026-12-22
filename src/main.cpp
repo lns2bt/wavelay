@@ -32,14 +32,18 @@ Started again, it switches the running overlay to edit mode and back.
 
 Commands for a running overlay:
   edit              switch edit mode on or off (starts wavelay if it isn't running)
-  style <name>      aurora, bars, line, wave, spectrogram, horizon, orbit, next, previous
+  style <name>      aurora, bars, line, wave, spectrogram, horizon, orbit, eclipse,
+                    galaxy, meteors, next, previous
   palette <name>    aurora, sunrise, theme, white, rainbow, cover, next, previous, or your own
   auto <n>          change the picture every n seconds; also: on, off
   opacity <n>       in percent: 70, +10, -10
   title <n>         show the song's title at this opacity in percent; also: on, off
   title-size <n>    the size of title and clock in percent, 100 being the usual
   title-shade <n>   how dark it is behind title and clock, in percent
-  pulse <on|off>    let title and clock pulse with the music
+  title-place <x> <y>  where the title stands on the screen, in percent
+  clock-place <x> <y>  the same for clock and moon
+  pulse <on|off>    let the colors of title and clock pulse with the music
+  beat <on|off>     let them swell and glow on the beat as well
   progress <on|off> show how far the song is
   clock <on|off>    show the time
   moon <on|off>     show the moon and its phase

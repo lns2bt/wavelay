@@ -32,6 +32,7 @@
 #include "moon.h"
 #include "nowplaying.h"
 #include "ring.h"
+#include "strikes.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -450,12 +451,12 @@ private slots:
         const Ring ring;
         Backend backend(&ring, dir.filePath("wavelay.conf"));
         QString problem;
-        QVERIFY(backend.command("style orbit", &problem));
-        QCOMPARE(backend.style(), 6);
+        QVERIFY(backend.command("style meteors", &problem));
+        QCOMPARE(backend.style(), 9);
         QVERIFY(backend.command("style next", &problem));
         QCOMPARE(backend.style(), 0);
         QVERIFY(backend.command("style previous", &problem));
-        QCOMPARE(backend.style(), 6);
+        QCOMPARE(backend.style(), 9);
         QVERIFY(backend.command("style 2", &problem));
         QCOMPARE(backend.style(), 1);
         QVERIFY(backend.command("opacity 50", &problem));
@@ -478,7 +479,15 @@ private slots:
         QVERIFY(backend.command("title-shade 100", &problem));
         QCOMPARE(backend.titleShade(), 1.);
         QVERIFY(backend.command("pulse off", &problem));
-        QVERIFY(!backend.titlePulse());
+        QVERIFY(!backend.titleColors());
+        QVERIFY(!backend.titlePulse()); // Only for those who ask for it.
+        QVERIFY(backend.command("beat on", &problem));
+        QVERIFY(backend.titlePulse());
+        QVERIFY(backend.command("title-place 50 120", &problem));
+        QCOMPARE(backend.titlePlace(), QPointF(.5, 1));
+        QVERIFY(backend.command("clock-place 0 25", &problem));
+        QCOMPARE(backend.clockPlace(), QPointF(0, .25));
+        QVERIFY(!backend.command("clock-place 10", &problem));
         QVERIFY(backend.command("clock", &problem));
         QVERIFY(!backend.showClock());
         QVERIFY(!backend.command("clock noon", &problem));
@@ -493,11 +502,83 @@ private slots:
         QSignalSpy quit(&backend, &Backend::quitRequested);
         QVERIFY(backend.command("quit", &problem));
         QCOMPARE(quit.count(), 1);
-        for (const char *wrong : {"", "style", "style 8", "style 0", "style blob", "opacity", "opacity much", "opacity nan", "dance"}) {
+        for (const char *wrong : {"", "style", "style 11", "style 0", "style blob", "opacity", "opacity much", "opacity nan", "dance"}) {
             problem.clear();
             QVERIFY2(!backend.command(wrong, &problem), wrong);
             QVERIFY(!problem.isEmpty());
         }
+    }
+
+    void newPicturesJoinTheOthers() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("wavelay.conf");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[General]\nautoStyles=aurora, wave\n"); // As 0.3 wrote it.
+        file.close();
+        const Ring ring;
+        {
+            Backend backend(&ring, path);
+            QCOMPARE(backend.autoStyles(), QList<int>({0, 3, 7, 8, 9}));
+            backend.setAutoStyle(8, false);
+        }
+        Backend again(&ring, path); // Taken out once, it stays out.
+        QCOMPARE(again.autoStyles(), QList<int>({0, 3, 7, 9}));
+    }
+
+    void strikesFollowTheHits() {
+        // Four seconds of a kick every half second, and then a steady tone.
+        Analyzer analyzer;
+        Strikes strikes;
+        std::vector<float> left(Analyzer::Window), right(Analyzer::Window);
+        int low = 0, started = 0;
+        auto play = [&](int frames, bool kicks) {
+            low = started = 0;
+            for (int frame = 0; frame < frames; ++frame) {
+                const bool loud = kicks && frame % 30 < 6;
+                tone(&left, &right, 60, loud ? .8f : .002f, loud ? .8f : .002f, frame * 800);
+                analyzer.update(left.data(), right.data(), 1 / 60.f);
+                strikes.update(analyzer, true, 1 / 60.f);
+                for (const Strikes::Strike &strike : strikes.all()) {
+                    if (strike.progress == 0) {
+                        ++started;
+                        low += strike.tone < .2f;
+                    }
+                }
+            }
+        };
+        play(240, true);
+        QVERIFY2(low >= 6 && low <= 9, qPrintable(QString::number(low)));
+        // Without hits only one now and then, and each one ends.
+        play(60 * 9, false);
+        QVERIFY2(started >= 1 && started <= 5, qPrintable(QString::number(started)));
+        // In a silence none.
+        for (int frame = 0; frame < 60 * 8; ++frame)
+            strikes.update(analyzer, false, 1 / 60.f);
+        for (const Strikes::Strike &strike : strikes.all())
+            QVERIFY(strike.progress > 1);
+    }
+
+    void wordsStartWhereTheyWere() {
+        // Settings from 0.3 have no places, so they come from the picture's.
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/wavelay.conf";
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[General]\nx=0.1\ny=0.3\nwidth=0.6\nheight=0.5\ntitlePulse=false\n");
+        file.close();
+        Ring ring;
+        {
+            Backend backend(&ring, path);
+            QCOMPARE(backend.titlePlace().x(), .4);
+            QVERIFY(backend.titlePlace().y() > .7 && backend.titlePlace().y() < .8);
+            QVERIFY(backend.clockPlace().x() > .6 && backend.clockPlace().x() < .7);
+            QVERIFY(backend.titleColors() && !backend.titlePulse());
+            backend.setTitlePlace({.2, .3});
+            backend.setTitlePlace({qQNaN(), .5});
+        }
+        Backend again(&ring, path);
+        QCOMPARE(again.titlePlace(), QPointF(.2, .3));
     }
 
     void backendKeepsPalettesOfItsOwn() {
@@ -578,6 +659,8 @@ private slots:
         play(4.5);
         QCOMPARE(backend.style(), 3);
         // Only the chosen ones, and around from the last to the first.
+        for (int style = 7; style < backend.styleCount(); ++style)
+            backend.setAutoStyle(style, false);
         for (int style : {0, 3, 4, 5})
             backend.setAutoStyle(style, false);
         QCOMPARE(backend.autoStyles(), QList<int>({1, 2, 6}));
@@ -1252,13 +1335,15 @@ private slots:
         QTRY_VERIFY(!item(root, "editor"));
 
         // Pictures change over one at a time, however fast they are picked.
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 9; ++i)
             QTest::keyClick(window, Qt::Key(Qt::Key_1 + i));
+        QCOMPARE(backend.style(), 8);
+        QTest::keyClick(window, Qt::Key_0);
         auto *first = item(root, "first"), *second = item(root, "second");
         QVERIFY(first->isVisible() && second->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(!stage->property("changing").toBool(), 4000);
         QVERIFY(first->isVisible() != second->isVisible());
-        QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 6);
+        QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 9);
 
         // The song's name has an opacity of its own, and changes with the song.
         auto *song = item(root, "songTitle"), *one = item(song, "firstTitle"), *two = item(song, "secondTitle");
@@ -1278,9 +1363,51 @@ private slots:
         QVERIFY(cloud && cloud->isVisible() && cloud->width() > one->width());
         backend.setTitleShade(0);
         QTRY_VERIFY(!cloud->isVisible());
+        // Colors that pulse, and the strong way on top of them.
+        QCOMPARE(song->property("pulse").toDouble(), 1.);
+        QCOMPARE(song->property("swell").toDouble(), 0.);
+        QTest::keyClick(window, Qt::Key_B);
+        QTRY_COMPARE(song->property("swell").toDouble(), 1.);
+        QTest::keyClick(window, Qt::Key_B);
         QTest::keyClick(window, Qt::Key_P);
-        QVERIFY(!backend.titlePulse());
+        QVERIFY(!backend.titlePulse() && !backend.titleColors());
         QTRY_COMPARE(song->property("pulse").toDouble(), 0.);
+        QTRY_COMPARE(song->property("swell").toDouble(), 0.);
+
+        // Song and clock are dragged on their own, and stay where they are
+        // whatever the picture does.
+        backend.setRegion(QRectF(.04, .52, .92, .44));
+        backend.setClockPlace({.9, .1});
+        backend.setTitlePlace({.5, .9});
+        auto *titleFrame = item(root, "titleFrame"), *clockFrame = item(root, "clockFrame"), *block = item(root, "clockBlock");
+        QVERIFY(titleFrame && clockFrame && block && titleFrame->isVisible() && clockFrame->isVisible());
+        QTRY_COMPARE(song->width(), song->property("span").toDouble());
+        auto middle = [](QQuickItem *of) { return of->mapToScene({of->width() / 2, of->height() / 2}); };
+        panel->setZ(-5); // It may be in front of them.
+        const QRectF region = backend.region();
+        const QPointF clockAt = block->position(), titleAt = song->position();
+        drag(middle(titleFrame), {-150, -60});
+        QVERIFY(QLineF(song->position(), titleAt + QPointF(-150, -60)).length() < 2);
+        QCOMPARE(block->position(), clockAt);
+        drag(middle(clockFrame), {-300, 90});
+        QVERIFY(QLineF(block->position(), clockAt + QPointF(-300, 90)).length() < 2);
+        QCOMPARE(backend.region(), region);
+        // Into the corner and beyond, it stops at the edge of the screen.
+        drag(middle(clockFrame), {-3000, -3000});
+        QCOMPARE(backend.clockPlace(), QPointF(0, 0));
+        const QPointF kept = song->position();
+        backend.setRegion(QRectF(.2, .1, .5, .3));
+        QCOMPARE(song->position(), kept);
+        QCOMPARE(block->position(), QPointF(0, 0));
+        panel->setZ(0);
+
+        // Typed in, and the panel itself can be dragged aside.
+        QVERIFY(item(root, "titlePlace-x"));
+        QMetaObject::invokeMethod(item(root, "titlePlace-x"), "committed", Q_ARG(double, 25.));
+        QCOMPARE(backend.titlePlace().x(), .25);
+        const QPointF panelAt = panel->position();
+        drag(panel->mapToScene({6, 6}), {40, 0});
+        QVERIFY(std::abs(panel->x() - panelAt.x() - 40) < 2);
 
         // A line for how far the song is, as long as somebody knows.
         auto *line = item(song, "progress");
@@ -1306,7 +1433,8 @@ private slots:
         // The moon moves into the corner when the clock leaves it.
         auto *moon = item(root, "moon");
         QVERIFY(moon && moon->isVisible());
-        const double beside = moon->x();
+        backend.setClockPlace({1, 0});
+        const double beside = moon->mapToScene({}).x();
 
         // The time stands in the corner.
         auto *clock = item(root, "clock");
@@ -1315,7 +1443,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_K);
         QVERIFY(!backend.showClock());
         QTRY_VERIFY(!clock->isVisible());
-        QTRY_VERIFY(moon->x() > beside + 20);
+        QTRY_VERIFY(moon->mapToScene({}).x() > beside + 20);
         QTest::keyClick(window, Qt::Key_O);
         QTRY_VERIFY(!moon->isVisible());
 

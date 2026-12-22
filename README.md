@@ -6,7 +6,7 @@ Live sound, drawn as light over whatever is on your screen, fullscreen video inc
 
 Wavelay is an overlay for [Omarchy](https://omarchy.org) and other Hyprland desktops. It listens to what your computer is playing, never to the microphone, and sits on the layer above every window. Clicks and keys go straight through it to the video below. When the sound stops it fades away, and uses no CPU until there is sound again.
 
-## Seven pictures, six palettes
+## Ten pictures, six palettes
 
 ![Horizon, line, bars, wave, spectrogram and orbit](docs/styles.jpg)
 
@@ -19,6 +19,11 @@ Wavelay is an overlay for [Omarchy](https://omarchy.org) and other Hyprland desk
 | `5` | Spectrogram | The last ten seconds flowing by, lit like a relief |
 | `6` | Horizon | The past few seconds as mountain ranges |
 | `7` | Orbit | A sunrise over the curve of the Earth in a wide picture, a whole planet in a square one |
+| `8` | Eclipse | A total eclipse: the corona is the spectrum, and kicks run out through its streamers |
+| `9` | Galaxy | A spiral of thousands of stars around a core that glows with the bass |
+| `0` | Meteors | Every hit in the music sends a shooting star, and most of the video stays free |
+
+![Eclipse, galaxy and meteors](docs/space.jpg)
 
 One picture turns into the next in a front of light: a wind from the side, a ring out of the middle, embers, or rays rising from below.
 
@@ -26,11 +31,13 @@ One picture turns into the next in a front of light: a wind from the side, a rin
 
 ### The song and the time
 
-What's playing stands at the foot of the picture, title and artist, with a hair of light under it for how far the song is. When the song changes, the old title scatters into grains of light and the new one gathers out of them. In the corner above are the time and the moon in tonight's phase, as seen from the northern half of the Earth.
+What's playing stands at the foot of the screen, title and artist, with a hair of light under it for how far the song is. When the song changes, the old title scatters into grains of light and the new one gathers out of them. In a corner are the time and the moon in tonight's phase, as seen from the northern half of the Earth.
 
 ![Northern lights in an album's colors, with the song, the clock and the moon](docs/song.jpg)
 
-With *Pulse with the music* they take the palette's colors, and every letter lights up with its own part of the spectrum; without it they stand still. They share an opacity, a size, and how dark it gets behind them, so they can be read over the brightest clouds.
+In edit mode, drag the song, or the clock with the moon, to wherever you want them. They keep their place on the screen when the picture moves.
+
+With *Pulse colors* the palette wanders through the letters and deepens on the beat. *Swell on the beat* goes further: the words grow and glow with the music. They share an opacity, a size, and how dark it gets behind them, so they can be read over the brightest clouds.
 
 The title comes from any music player that speaks MPRIS, such as Spotifast, Spotify, or VLC. Browsers are left out on purpose, as they'd show the name of the video instead of the song.
 
@@ -76,13 +83,13 @@ Every number can be typed in too. Click it or press `Tab`, type, and press `Ente
 
 | Key in edit mode | |
 | --- | --- |
-| `1` to `7` | Choose the picture |
+| `1` to `0` | Choose the picture |
 | `A` | Change the picture by itself |
 | `C` | Next palette |
 | `N` `E` | Make a palette, edit your own |
 | `T` `L` | Show or hide the song's title, its progress |
 | `K` `O` | Show or hide the clock, the moon |
-| `P` | Let them pulse with the music |
+| `P` `B` | Let their colors pulse, let them swell on the beat |
 | `Tab` | Type in numbers |
 | `+` `-` | Opacity |
 | `D` | Darken the video behind the picture |
@@ -100,12 +107,13 @@ If the picture runs ahead of the music, as it can with Bluetooth or AirPlay spea
 A running overlay also takes commands, for scripts and key bindings:
 
 ```sh
-wavelay style next        # or a name: aurora, bars, line, wave, spectrogram, horizon, orbit
+wavelay style next        # or a name: aurora, bars, line, wave, spectrogram, horizon, orbit, eclipse, galaxy, meteors
 wavelay palette sunrise   # also: cover, or the name of one of your own
 wavelay title 40          # the song's title at 40 % opacity; also: on, off
 wavelay title-size 150    # half as large again
 wavelay title-shade 70    # darker behind title and clock
-wavelay pulse off         # also: on; the same for: progress, clock, moon
+wavelay title-place 50 95 # in percent from the left and the top; also: clock-place
+wavelay pulse off         # also: on; the same for: beat, progress, clock, moon
 wavelay auto 45           # change every 45 seconds; also: on, off
 wavelay opacity -10
 wavelay screen

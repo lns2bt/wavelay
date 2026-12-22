@@ -13,8 +13,9 @@ Rectangle {
     property int editedPalette: -1
     signal done()
     signal full()
+    signal dragged(real dx, real dy)
 
-    readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit")]
+    readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit"), qsTr("Eclipse"), qsTr("Galaxy"), qsTr("Meteors")]
     readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("White"), qsTr("Rainbow"), qsTr("Album cover")]
 
     // The picture stays the same while its colors are being picked.
@@ -41,8 +42,16 @@ Rectangle {
     // Clicks beside the buttons stay here rather than moving the picture, and
     // leave the field that was being typed in.
     MouseArea {
+        id: background
+        objectName: "panelBackground"
         anchors.fill: parent
-        onPressed: panel.forceActiveFocus()
+        property point from
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onPressed: mouse => {
+            panel.forceActiveFocus();
+            from = Qt.point(mouse.x, mouse.y);
+        }
+        onPositionChanged: mouse => panel.dragged(mouse.x - from.x, mouse.y - from.y)
         onWheel: wheel => wheel.accepted = true
     }
 
@@ -80,7 +89,7 @@ Rectangle {
                         required property int index
                         required property string modelData
                         objectName: "style" + index
-                        key: String(index + 1)
+                        key: String((index + 1) % 10)
                         text: modelData
                         current: backend.style === index
                         onClicked: backend.style = index
@@ -349,12 +358,58 @@ Rectangle {
                     onClicked: backend.showMoon = !backend.showMoon
                 }
                 PanelButton {
-                    objectName: "titlePulse"
+                    objectName: "titleColors"
                     key: "P"
-                    text: qsTr("Pulse with the music")
+                    text: qsTr("Pulse colors")
+                    toggle: true
+                    on: backend.titleColors
+                    onClicked: backend.titleColors = !backend.titleColors
+                }
+                PanelButton {
+                    objectName: "titlePulse"
+                    key: "B"
+                    text: qsTr("Swell on the beat")
                     toggle: true
                     on: backend.titlePulse
                     onClicked: backend.titlePulse = !backend.titlePulse
+                }
+            }
+            // Where they are: 0 % is one side of the screen, 100 % the other.
+            Flow {
+                Layout.fillWidth: true
+                spacing: 18
+                Repeater {
+                    model: [
+                        { heading: qsTr("Song title"), name: qsTr("Left"), block: "titlePlace", part: "x" },
+                        { heading: "", name: qsTr("Top"), block: "titlePlace", part: "y" },
+                        { heading: qsTr("Clock and moon"), name: qsTr("Left"), block: "clockPlace", part: "x" },
+                        { heading: "", name: qsTr("Top"), block: "clockPlace", part: "y" }
+                    ]
+                    delegate: Row {
+                        id: spot
+                        required property var modelData
+                        spacing: 8
+                        Label {
+                            visible: text !== ""
+                            text: spot.modelData.heading
+                            font.pixelSize: 14
+                            opacity: 0.65
+                            rightPadding: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Label { text: spot.modelData.name; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                        NumberField {
+                            objectName: spot.modelData.block + "-" + spot.modelData.part
+                            name: spot.modelData.name
+                            unit: "%"
+                            value: backend[spot.modelData.block][spot.modelData.part] * 100
+                            onCommitted: value => {
+                                const place = backend[spot.modelData.block];
+                                backend[spot.modelData.block] = spot.modelData.part === "x" ? Qt.point(value / 100, place.y)
+                                                                                            : Qt.point(place.x, value / 100);
+                            }
+                        }
+                    }
                 }
             }
             GridLayout {
@@ -411,12 +466,12 @@ Rectangle {
                 rowSpacing: 4
                 Repeater {
                     model: [
-                        "1 – 7", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
+                        "1 – 0", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
                         "C", qsTr("Next colors"), "N", qsTr("New colors"), "E", qsTr("Edit your colors"),
                         "+  −", qsTr("Opacity"), "D", qsTr("Darken video"), "F", qsTr("Fill screen"),
                         "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"), "T", qsTr("Song title"),
                         "L", qsTr("Song progress"), "K", qsTr("Clock"), "O", qsTr("Moon"),
-                        "P", qsTr("Pulse with the music")
+                        "P", qsTr("Pulse colors"), "B", qsTr("Swell on the beat")
                     ]
                     delegate: Label {
                         required property int index

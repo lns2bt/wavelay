@@ -26,6 +26,11 @@ float smoothAt(const Analyzer::Spectrum &bands, float at) {
     return std::max(0.f, value);
 }
 
+// Where the words stand in a picture: the song in the middle at the bottom, the
+// clock in the upper right corner. Their own size is only roughly known here.
+QPointF titleIn(const QRectF &region) { return {region.center().x(), (region.bottom() - .14) / .86}; }
+QPointF clockIn(const QRectF &region) { return {(region.right() - .14) / .86, region.top() / .9}; }
+
 } // namespace
 
 Backend::Backend(const Ring *ring, const QString &settingsFile, QObject *parent)
@@ -49,7 +54,7 @@ Backend::~Backend() {
 }
 
 QStringList Backend::styleNames() {
-    return {"aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit"};
+    return {"aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit", "eclipse", "galaxy", "meteors"};
 }
 
 QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "white", "rainbow", "cover"}; }
@@ -71,8 +76,11 @@ void Backend::load() {
     setAutoOnBeat(m_settings.value("autoOnBeat", true).toBool());
     m_autoStyles.clear();
     const QStringList chosen = m_settings.value("autoStyles", styleNames()).toStringList();
+    // Pictures that came with an update take part until they are taken out. Up
+    // to 0.3 there were seven, and no list of them.
+    const QStringList known = m_settings.value("knownStyles", styleNames().first(7)).toStringList();
     for (int i = 0; i < styleCount(); ++i)
-        if (chosen.contains(styleNames().at(i)))
+        if (chosen.contains(styleNames().at(i)) || !known.contains(styleNames().at(i)))
             m_autoStyles << i;
     if (m_autoStyles.isEmpty())
         for (int i = 0; i < styleCount(); ++i)
@@ -86,7 +94,8 @@ void Backend::load() {
     setTitleOpacity(m_settings.value("titleOpacity", .8).toDouble());
     setTitleSize(m_settings.value("titleSize", 1).toDouble());
     setTitleShade(m_settings.value("titleShade", .4).toDouble());
-    setTitlePulse(m_settings.value("titlePulse", true).toBool());
+    setTitleColors(m_settings.value("titleColors", true).toBool());
+    setTitlePulse(m_settings.value("titlePulse", false).toBool());
     setShowClock(m_settings.value("clock", true).toBool());
     setShowProgress(m_settings.value("progress", true).toBool());
     setShowMoon(m_settings.value("moon", true).toBool());
@@ -94,6 +103,10 @@ void Backend::load() {
                      m_settings.value("y", DefaultRegion.y()).toDouble(),
                      m_settings.value("width", DefaultRegion.width()).toDouble(),
                      m_settings.value("height", DefaultRegion.height()).toDouble()));
+    // Before 0.4 the words stood in the picture's corners, so they start there.
+    const QPointF title = titleIn(m_region), clock = clockIn(m_region);
+    setTitlePlace({m_settings.value("titleX", title.x()).toDouble(), m_settings.value("titleY", title.y()).toDouble()});
+    setClockPlace({m_settings.value("clockX", clock.x()).toDouble(), m_settings.value("clockY", clock.y()).toDouble()});
     setScreenName(m_settings.value("screen").toString());
     m_saveSoon.stop();
 }
@@ -124,6 +137,7 @@ void Backend::save() {
     for (int style : m_autoStyles)
         chosen << styleNames().at(style);
     m_settings.setValue("autoStyles", chosen);
+    m_settings.setValue("knownStyles", styleNames());
     m_settings.setValue("opacity", m_opacity);
     m_settings.setValue("shade", m_shade);
     m_settings.setValue("sensitivity", m_sensitivity);
@@ -133,7 +147,12 @@ void Backend::save() {
     m_settings.setValue("titleOpacity", m_titleOpacity);
     m_settings.setValue("titleSize", m_titleSize);
     m_settings.setValue("titleShade", m_titleShade);
+    m_settings.setValue("titleColors", m_titleColors);
     m_settings.setValue("titlePulse", m_titlePulse);
+    m_settings.setValue("titleX", m_titlePlace.x());
+    m_settings.setValue("titleY", m_titlePlace.y());
+    m_settings.setValue("clockX", m_clockPlace.x());
+    m_settings.setValue("clockY", m_clockPlace.y());
     m_settings.setValue("clock", m_showClock);
     m_settings.setValue("progress", m_showProgress);
     m_settings.setValue("moon", m_showMoon);
@@ -157,7 +176,10 @@ void Backend::resetSettings() {
     setTitleOpacity(.8);
     setTitleSize(1);
     setTitleShade(.4);
-    setTitlePulse(true);
+    setTitleColors(true);
+    setTitlePulse(false);
+    setTitlePlace(titleIn(DefaultRegion));
+    setClockPlace(clockIn(DefaultRegion));
     setShowClock(true);
     setShowProgress(true);
     setShowMoon(true);
@@ -464,6 +486,36 @@ void Backend::setTitlePulse(bool pulse) {
     emit titleChanged();
 }
 
+void Backend::setTitleColors(bool colors) {
+    if (colors == m_titleColors)
+        return;
+    m_titleColors = colors;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setTitlePlace(const QPointF &wanted) {
+    if (!std::isfinite(wanted.x() + wanted.y()))
+        return;
+    const QPointF place(std::clamp(wanted.x(), 0., 1.), std::clamp(wanted.y(), 0., 1.));
+    if (place == m_titlePlace)
+        return;
+    m_titlePlace = place;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setClockPlace(const QPointF &wanted) {
+    if (!std::isfinite(wanted.x() + wanted.y()))
+        return;
+    const QPointF place(std::clamp(wanted.x(), 0., 1.), std::clamp(wanted.y(), 0., 1.));
+    if (place == m_clockPlace)
+        return;
+    m_clockPlace = place;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
 void Backend::setShowClock(bool show) {
     if (show == m_showClock)
         return;
@@ -575,6 +627,7 @@ void Backend::tick(qreal seconds) {
         m_historyPhase -= 1;
         addHistoryRow();
     }
+    m_strikes.update(m_analyzer, m_audible, float(seconds));
     fillLive();
     advanceAuto(seconds);
     emit analyzed();
@@ -600,6 +653,13 @@ void Backend::fillLive() {
         wave[i * 4 + 1] = qfloat16(m_analyzer.waveRight()[i]);
         wave[i * 4 + 2] = qfloat16(smoothAt(m_analyzer.glow(), at));
         wave[i * 4 + 3] = qfloat16(0.f);
+    }
+    // The hits travel in the channel that's left, four numbers each.
+    for (int i = 0; i < Strikes::Count; ++i) {
+        const Strikes::Strike &strike = m_strikes.all()[i];
+        const float parts[] = {strike.progress, strike.strength, strike.tone, strike.seed};
+        for (int part = 0; part < 4; ++part)
+            wave[(i * 4 + part) * 4 + 3] = qfloat16(parts[part]);
     }
 }
 
@@ -685,12 +745,14 @@ bool Backend::command(const QString &line, QString *problem) {
         if (!number(m_titleShade * 100, &value))
             return fail("title-shade takes a percentage, such as 60, +10 or -10");
         setTitleShade(value / 100);
-    } else if (verb == "pulse" || verb == "clock" || verb == "progress" || verb == "moon") {
+    } else if (verb == "pulse" || verb == "beat" || verb == "clock" || verb == "progress" || verb == "moon") {
         if (argument != "on" && argument != "off" && !argument.isEmpty())
             return fail(verb + " takes on or off");
-        const bool on = verb == "pulse" ? m_titlePulse : verb == "clock" ? m_showClock : verb == "progress" ? m_showProgress : m_showMoon;
+        const bool on = verb == "pulse" ? m_titleColors : verb == "beat" ? m_titlePulse : verb == "clock" ? m_showClock : verb == "progress" ? m_showProgress : m_showMoon;
         const bool wanted = argument.isEmpty() ? !on : argument == "on";
         if (verb == "pulse")
+            setTitleColors(wanted);
+        else if (verb == "beat")
             setTitlePulse(wanted);
         else if (verb == "clock")
             setShowClock(wanted);
@@ -698,6 +760,15 @@ bool Backend::command(const QString &line, QString *problem) {
             setShowProgress(wanted);
         else
             setShowMoon(wanted);
+    } else if (verb == "title-place" || verb == "clock-place") {
+        bool across = false, down = false;
+        const QPointF place(argument.toDouble(&across) / 100, words.value(2).toDouble(&down) / 100);
+        if (!across || !down)
+            return fail(verb + " takes two percentages, from the left and from the top, such as 50 95");
+        if (verb == "title-place")
+            setTitlePlace(place);
+        else
+            setClockPlace(place);
     } else if (verb == "delay") {
         if (!number(m_delay, &value))
             return fail("delay takes milliseconds, such as 200, +50 or -50");

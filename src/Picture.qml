@@ -38,6 +38,7 @@ ShaderEffect {
     property real kind: stage.transitionKind
     property real seed: stage.transitionSeed
     property real pulse: 0
+    property real swell: 0
     property color color0: stage.color0
     property color color1: stage.color1
     property color color2: stage.color2

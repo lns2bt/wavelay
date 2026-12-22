@@ -9,29 +9,35 @@ Item {
     required property string title
     property string artist: ""
     property bool wanted: true
-    property bool toTheRight: false
+    property real most: 1000 // As wide as it may get.
+    property real lean: 0.5  // Which side the words keep to: 0 left, 1 right.
+    Behavior on lean { NumberAnimation { duration: 400; easing.type: Easing.InOutSine } }
     // Under the words, how far the song is, from 0 to 1.
     property bool measured: false
     property real progress: 0
-    // In step with the picture, and at its usual size never larger than what
-    // reads as a caption.
-    readonly property real textSize: Math.max(13, Math.min(30, stage.height * 0.045)) * backend.titleSize
+    required property real textSize
     readonly property int room: 28 // Around the letters, for shadow and sparks.
 
     // Room for the line under the words, and how long it is under short ones.
     property real foot: measured ? textSize * 0.6 : 0
     Behavior on foot { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    readonly property real leastWidth: measured ? Math.min(width, textSize * 9 + 2 * room) : 0
-    property alias span: cloud.span
+    readonly property real leastWidth: measured ? Math.min(most, textSize * 9 + 2 * room) : 0
+    // From one title to the next it stretches or shrinks.
+    property real span: Math.max(showing.width, leastWidth)
+    Behavior on span { NumberAnimation { duration: 1500; easing.type: Easing.InOutSine } }
 
-    height: Math.max(first.height, second.height) + foot
+    width: span
+    height: showing.height + foot
     visible: opacity > 0
     opacity: stage.presence * shown
     property real shown: wanted ? 1 : 0
     Behavior on shown { NumberAnimation { duration: 500 } }
-    // Off, the words stand still; on, they take part in the music.
-    property real pulse: backend.titlePulse ? 1 : 0
+    // The words take part in the music with their colors, or with their size and
+    // glow as well, or stand still.
+    property real pulse: backend.titleColors || backend.titlePulse ? 1 : 0
+    property real swell: backend.titlePulse ? 1 : 0
     Behavior on pulse { NumberAnimation { duration: 700 } }
+    Behavior on swell { NumberAnimation { duration: 700 } }
 
     property bool swapped: false
     readonly property Card showing: swapped ? second : first
@@ -85,8 +91,6 @@ Item {
         id: cloud
         objectName: "cloud"
         readonly property real margin: caption.textSize * 1.9
-        property real span: Math.max(caption.showing.width, caption.leastWidth)
-        Behavior on span { NumberAnimation { duration: 1500; easing.type: Easing.InOutSine } }
         property real there: caption.title !== "" ? 1 : 0
         Behavior on there { NumberAnimation { duration: 1200 } }
 
@@ -95,10 +99,10 @@ Item {
         shade: backend.titleShade
         visible: opacity > 0 && backend.titleShade > 0
         opacity: there
-        width: span + 2 * margin
+        width: caption.span + 2 * margin
         height: caption.showing.height + caption.foot + 2 * margin
-        x: (caption.toTheRight ? caption.width - span : (caption.width - span) / 2) - margin
-        y: caption.height - caption.foot - caption.showing.height - margin
+        x: -margin
+        y: -margin
     }
 
     Picture {
@@ -106,13 +110,13 @@ Item {
         stage: caption.stage
         source: "progress"
         reveal: caption.progress
-        pulse: caption.pulse
+        pulse: caption.swell
         readonly property real unit: Math.max(0.8, caption.textSize / 24)
         property real there: caption.measured && caption.title !== "" ? 1 : 0
         Behavior on there { NumberAnimation { duration: 900 } }
         visible: opacity > 0
         opacity: there * backend.titleOpacity
-        width: cloud.span - 2 * caption.room + height
+        width: caption.span - 2 * caption.room + height
         height: 26 * unit
         x: (caption.width - width) / 2
         y: caption.height - caption.room - height / 2
@@ -126,7 +130,7 @@ Item {
         property real progress: 1
         property real seed: 0
 
-        x: caption.toTheRight ? caption.width - width : (caption.width - width) / 2
+        x: caption.lean * (caption.width - width)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: caption.foot
         width: words.width
@@ -135,7 +139,7 @@ Item {
 
         Item {
             id: words
-            readonly property real most: Math.max(1, caption.width - 2 * caption.room)
+            readonly property real most: Math.max(1, caption.most - 2 * caption.room)
             width: Math.ceil(Math.max(titleText.width, artistText.width)) + 2 * caption.room
             height: Math.ceil(titleText.height + (card.artist !== "" ? artistText.height + 2 : 0)) + 2 * caption.room
             // A song's name is anything at all, so never markup.
@@ -185,6 +189,7 @@ Item {
             kind: 0
             seed: card.seed
             pulse: caption.pulse
+            swell: caption.swell
             property var words: wordsTexture
         }
     }
