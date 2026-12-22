@@ -20,7 +20,19 @@ Wavelay is an overlay for [Omarchy](https://omarchy.org) and other Hyprland desk
 | `6` | Horizon | The past few seconds as mountain ranges |
 | `7` | Orbit | A sunrise over the curve of the Earth in a wide picture, a whole planet in a square one |
 
-The palettes are northern lights, sunrise, your Omarchy theme (live), white, and rainbow.
+One picture turns into the next in a front of light: a wind from the side, a ring out of the middle, embers, or rays rising from below.
+
+![Horizon turning into Orbit](docs/transition.jpg)
+
+### Auto
+
+Press `A`, and Wavelay changes the picture by itself every so many seconds, waiting for the next beat if you like. Pick which pictures take part, whether they come in order or at random, and whether the colors change along.
+
+### Colors of your own
+
+The palettes are northern lights, sunrise, your Omarchy theme (live), white, and rainbow. Press `N` to make your own from the colors that are showing: five colors from bass to treble, each picked by eye or typed in as `#RRGGBB`. Make as many as you like. It's all light, so a dark color glows rather than darkens.
+
+![Making a palette](docs/colors.jpg)
 
 ## Install
 
@@ -48,12 +60,17 @@ The first start opens in edit mode. Starting Wavelay again, or pressing the key 
 
 ![Edit mode, with the frame and the settings](docs/edit.jpg)
 
-Drag the picture to move it, and its edges or corners to resize it. It snaps to the edges and the middle of the screen. Scroll over it to change the opacity.
+Drag the picture to move it, and its edges or corners to resize it. It snaps to the edges and the middle of the screen. Scroll over it to change the opacity: at 100 % the shapes cover the video completely.
+
+Every number can be typed in too. Click it or press `Tab`, type, and press `Enter`; the up and down keys step through it, and `Esc` leaves it as it was.
 
 | Key in edit mode | |
 | --- | --- |
 | `1` to `7` | Choose the picture |
+| `A` | Change the picture by itself |
 | `C` | Next palette |
+| `N` `E` | Make a palette, edit your own |
+| `Tab` | Type in numbers |
 | `+` `-` | Opacity |
 | `D` | Darken the video behind the picture |
 | Arrows | Move |
@@ -71,7 +88,8 @@ A running overlay also takes commands, for scripts and key bindings:
 
 ```sh
 wavelay style next        # or a name: aurora, bars, line, wave, spectrogram, horizon, orbit
-wavelay palette sunrise
+wavelay palette sunrise   # or the name of one of your own
+wavelay auto 45           # change every 45 seconds; also: on, off
 wavelay opacity -10
 wavelay screen
 wavelay quit
@@ -83,13 +101,13 @@ wavelay --help
 ## Good to know
 
 - It follows the default output. If a program plays to another one, Wavelay doesn't hear it.
-- It needs a Wayland compositor with layer-shell and a GPU with OpenGL. On a 2015 Intel HD 520 at 1080p, a picture filling the screen takes 2 to 8 ms per frame.
+- It needs a Wayland compositor with layer-shell and a GPU with OpenGL. A 2015 Intel HD 520 draws a picture filling a 1080p screen at about 60 frames per second beside a browser; very large pictures are drawn a little smaller and scaled up.
 - Settings are in `~/.config/wavelay/wavelay.conf`.
 - The interface is in English and German, following Omarchy's language.
 
 ## Develop
 
-C++ and Qt Quick, with one fragment shader per picture in `shaders/`. `bin/build` builds, `bin/test` runs the tests without a display. To add a picture, write its shader and add its name in `src/backend.cpp`, `src/Stage.qml` and `src/ControlPanel.qml`.
+C++ and Qt Quick, with one fragment shader per picture in `shaders/`. `bin/build` builds, `bin/test` runs the tests without a display. To add a picture, write its shader and start it with `place()` and `gone()` as the others do, and add its name in `src/backend.cpp`, `src/Stage.qml` and `src/ControlPanel.qml`.
 
 ## License
 

@@ -5,7 +5,10 @@
 // The last ten seconds, now at the right and flowing to the left, lit from the
 // side so loud notes stand out like ridges in silk. Silence stays clear.
 void main() {
-    vec2 uv = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y);
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 uv = vec2(spot.x, 1.0 - spot.y);
     vec2 at = uv * size;
     float now = 0.93;
     float tone = (uv.y - 0.04) / 0.92;

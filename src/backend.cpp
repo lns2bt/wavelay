@@ -1,6 +1,8 @@
 #include "backend.h"
 
+#include <QRandomGenerator>
 #include <QStandardPaths>
+#include <QVariantMap>
 #include <algorithm>
 #include <cmath>
 
@@ -8,6 +10,8 @@ namespace {
 
 constexpr double SilenceDb = -72;
 constexpr double SilenceSeconds = 2.5;
+constexpr double BeatPatience = 4; // Seconds; some music has no beat to wait for.
+const QString CustomPrefix = "custom:";
 const QRectF DefaultRegion(.04, .52, .92, .44);
 
 // A band of the spectrum at 0..1, through a Catmull-Rom curve, so that the 160
@@ -53,7 +57,26 @@ QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "whi
 void Backend::load() {
     // Whatever a hand-edited file holds goes through the same limits as the UI.
     setStyle(styleNames().indexOf(m_settings.value("style", "aurora").toString()));
-    setPalette(paletteNames().indexOf(m_settings.value("palette", "aurora").toString()));
+    loadPalettes();
+    const QString palette = m_settings.value("palette", "aurora").toString();
+    int index = paletteNames().indexOf(palette);
+    for (int i = 0; i < m_customPalettes.size(); ++i)
+        if (palette == CustomPrefix + m_customPalettes[i].name)
+            index = builtInPalettes() + i;
+    setPalette(index);
+    setAutoMode(m_settings.value("auto", false).toBool());
+    setAutoSeconds(m_settings.value("autoSeconds", 30).toInt());
+    setAutoShuffle(m_settings.value("autoShuffle", false).toBool());
+    setAutoColors(m_settings.value("autoColors", false).toBool());
+    setAutoOnBeat(m_settings.value("autoOnBeat", true).toBool());
+    m_autoStyles.clear();
+    const QStringList chosen = m_settings.value("autoStyles", styleNames()).toStringList();
+    for (int i = 0; i < styleCount(); ++i)
+        if (chosen.contains(styleNames().at(i)))
+            m_autoStyles << i;
+    if (m_autoStyles.isEmpty())
+        for (int i = 0; i < styleCount(); ++i)
+            m_autoStyles << i;
     setOpacity(m_settings.value("opacity", .85).toDouble());
     setShade(m_settings.value("shade", 0).toDouble());
     setSensitivity(m_settings.value("sensitivity", 0).toDouble());
@@ -69,7 +92,30 @@ void Backend::load() {
 
 void Backend::save() {
     m_settings.setValue("style", styleNames().at(m_style));
-    m_settings.setValue("palette", paletteNames().at(m_palette));
+    m_settings.setValue("palette", m_palette < builtInPalettes()
+                                       ? paletteNames().at(m_palette)
+                                       : CustomPrefix + m_customPalettes.at(m_palette - builtInPalettes()).name);
+    // Removed first, or a shorter list would leave the end of the old one behind.
+    m_settings.remove("palettes");
+    m_settings.beginWriteArray("palettes", m_customPalettes.size());
+    for (int i = 0; i < m_customPalettes.size(); ++i) {
+        m_settings.setArrayIndex(i);
+        QStringList colors;
+        for (const QColor &color : m_customPalettes[i].colors)
+            colors << color.name();
+        m_settings.setValue("name", m_customPalettes[i].name);
+        m_settings.setValue("colors", colors);
+    }
+    m_settings.endArray();
+    m_settings.setValue("auto", m_autoMode);
+    m_settings.setValue("autoSeconds", m_autoSeconds);
+    m_settings.setValue("autoShuffle", m_autoShuffle);
+    m_settings.setValue("autoColors", m_autoColors);
+    m_settings.setValue("autoOnBeat", m_autoOnBeat);
+    QStringList chosen;
+    for (int style : m_autoStyles)
+        chosen << styleNames().at(style);
+    m_settings.setValue("autoStyles", chosen);
     m_settings.setValue("opacity", m_opacity);
     m_settings.setValue("shade", m_shade);
     m_settings.setValue("sensitivity", m_sensitivity);
@@ -83,6 +129,7 @@ void Backend::save() {
     m_settings.sync();
 }
 
+// Everything but the user's own palettes, which would be work to make again.
 void Backend::resetSettings() {
     setPalette(0);
     setOpacity(.85);
@@ -91,6 +138,13 @@ void Backend::resetSettings() {
     setSmoothness(.5);
     setDelay(0);
     setRegion(DefaultRegion);
+    setAutoMode(false);
+    setAutoSeconds(30);
+    setAutoShuffle(false);
+    setAutoColors(false);
+    setAutoOnBeat(true);
+    for (int i = 0; i < styleCount(); ++i)
+        setAutoStyle(i, true);
 }
 
 void Backend::setStyle(int style) {
@@ -98,6 +152,7 @@ void Backend::setStyle(int style) {
     if (style == m_style)
         return;
     m_style = style;
+    m_autoElapsed = 0; // Picked by hand or not, each picture gets its full time.
     m_saveSoon.start();
     emit styleChanged();
 }
@@ -109,6 +164,193 @@ void Backend::setPalette(int palette) {
     m_palette = palette;
     m_saveSoon.start();
     emit paletteChanged();
+}
+
+void Backend::loadPalettes() {
+    const int count = m_settings.beginReadArray("palettes");
+    for (int i = 0; i < count; ++i) {
+        m_settings.setArrayIndex(i);
+        Palette palette;
+        for (const QString &text : m_settings.value("colors").toStringList())
+            if (const QColor color = QColor::fromString(text); color.isValid())
+                palette.colors << color;
+        const QString name = m_settings.value("name").toString().simplified();
+        if (palette.colors.size() != PaletteColors || name.isEmpty())
+            continue;
+        palette.name = freeName(name);
+        m_customPalettes << palette;
+    }
+    m_settings.endArray();
+}
+
+// The name, or the name with a number if another palette has it already.
+QString Backend::freeName(const QString &wanted, int except) const {
+    auto taken = [&](const QString &name) {
+        for (int i = 0; i < m_customPalettes.size(); ++i)
+            if (i != except && m_customPalettes[i].name.compare(name, Qt::CaseInsensitive) == 0)
+                return true;
+        return paletteNames().contains(name, Qt::CaseInsensitive);
+    };
+    QString name = wanted;
+    for (int n = 2; taken(name); ++n)
+        name = wanted + ' ' + QString::number(n);
+    return name;
+}
+
+QVariantList Backend::customPalettes() const {
+    QVariantList list;
+    for (const Palette &palette : m_customPalettes) {
+        QVariantList colors;
+        for (const QColor &color : palette.colors)
+            colors << color;
+        list << QVariantMap{{"name", palette.name}, {"colors", colors}};
+    }
+    return list;
+}
+
+bool Backend::addPalette(const QString &name, const QVariantList &colors) {
+    Palette palette;
+    for (const QVariant &value : colors) {
+        QColor color = value.value<QColor>();
+        color.setAlpha(255);
+        if (color.isValid())
+            palette.colors << color;
+    }
+    if (palette.colors.size() != PaletteColors || name.simplified().isEmpty())
+        return false;
+    palette.name = freeName(name.simplified());
+    m_customPalettes << palette;
+    m_saveSoon.start();
+    emit customPalettesChanged();
+    setPalette(paletteCount() - 1);
+    return true;
+}
+
+bool Backend::renamePalette(int index, const QString &name) {
+    if (index < 0 || index >= m_customPalettes.size() || name.simplified().isEmpty())
+        return false;
+    m_customPalettes[index].name = freeName(name.simplified(), index);
+    m_saveSoon.start();
+    emit customPalettesChanged();
+    return true;
+}
+
+void Backend::setPaletteColor(int index, int slot, const QColor &color) {
+    if (index < 0 || index >= m_customPalettes.size() || slot < 0 || slot >= PaletteColors || !color.isValid()
+        || m_customPalettes[index].colors[slot] == color)
+        return;
+    m_customPalettes[index].colors[slot] = QColor(color.rgb());
+    m_saveSoon.start();
+    emit customPalettesChanged();
+}
+
+void Backend::removePalette(int index) {
+    if (index < 0 || index >= m_customPalettes.size())
+        return;
+    // Whatever is showing stays, unless it's the one that goes.
+    const int removed = builtInPalettes() + index;
+    const bool moved = m_palette >= removed;
+    if (moved)
+        m_palette = m_palette == removed ? 0 : m_palette - 1;
+    m_customPalettes.removeAt(index);
+    m_saveSoon.start();
+    emit customPalettesChanged();
+    if (moved)
+        emit paletteChanged();
+}
+
+void Backend::changeAuto() {
+    m_saveSoon.start();
+    emit autoChanged();
+}
+
+void Backend::setAutoMode(bool on) {
+    if (on == m_autoMode)
+        return;
+    m_autoMode = on;
+    m_autoElapsed = 0;
+    changeAuto();
+}
+
+void Backend::setAutoSeconds(int seconds) {
+    // Shorter, and one transition would run into the next.
+    seconds = std::clamp(seconds, 5, 3600);
+    if (seconds == m_autoSeconds)
+        return;
+    m_autoSeconds = seconds;
+    changeAuto();
+}
+
+void Backend::setAutoShuffle(bool on) {
+    if (on == m_autoShuffle)
+        return;
+    m_autoShuffle = on;
+    changeAuto();
+}
+
+void Backend::setAutoColors(bool on) {
+    if (on == m_autoColors)
+        return;
+    m_autoColors = on;
+    changeAuto();
+}
+
+void Backend::setAutoOnBeat(bool on) {
+    if (on == m_autoOnBeat)
+        return;
+    m_autoOnBeat = on;
+    changeAuto();
+}
+
+void Backend::setAutoStyle(int style, bool on) {
+    if (style < 0 || style >= styleCount() || on == m_autoStyles.contains(style) || (!on && m_autoStyles.size() == 1))
+        return;
+    if (on)
+        m_autoStyles << style;
+    else
+        m_autoStyles.removeOne(style);
+    std::sort(m_autoStyles.begin(), m_autoStyles.end());
+    m_autoBag.clear();
+    changeAuto();
+}
+
+void Backend::advanceAuto(double seconds) {
+    // Time only runs while there's something to see.
+    if (!m_autoMode || m_autoHeld || !m_audible)
+        return;
+    m_autoElapsed += seconds;
+    if (m_autoElapsed < m_autoSeconds)
+        return;
+    const bool beat = m_analyzer.beat() == 1;
+    if (!m_autoOnBeat || beat || m_autoElapsed >= m_autoSeconds + BeatPatience)
+        autoNext();
+}
+
+void Backend::autoNext() {
+    m_autoElapsed = 0;
+    int next = m_autoStyles.first();
+    if (m_autoShuffle) {
+        // Like shuffled cards: every picture comes up once before any comes
+        // again, and never the same one twice in a row.
+        m_autoBag.removeAll(m_style);
+        if (m_autoBag.isEmpty()) {
+            m_autoBag = m_autoStyles;
+            m_autoBag.removeAll(m_style);
+        }
+        next = m_autoBag.isEmpty() ? m_style : m_autoBag.takeAt(QRandomGenerator::global()->bounded(m_autoBag.size()));
+    } else {
+        for (int style : m_autoStyles) {
+            if (style > m_style) {
+                next = style;
+                break;
+            }
+        }
+    }
+    setStyle(next);
+    if (m_autoColors) {
+        const int step = m_autoShuffle ? 1 + QRandomGenerator::global()->bounded(paletteCount() - 1) : 1;
+        setPalette((m_palette + step) % paletteCount());
+    }
 }
 
 void Backend::setOpacity(qreal opacity) {
@@ -238,6 +480,7 @@ void Backend::tick(qreal seconds) {
         addHistoryRow();
     }
     fillLive();
+    advanceAuto(seconds);
     emit analyzed();
 }
 
@@ -266,7 +509,8 @@ void Backend::fillLive() {
 
 bool Backend::command(const QString &line, QString *problem) {
     const QStringList words = line.simplified().split(' ', Qt::SkipEmptyParts);
-    const QString verb = words.value(0), argument = words.value(1);
+    const QString verb = words.value(0);
+    QString argument = words.value(1);
     auto fail = [&](const QString &why) {
         *problem = why;
         return false;
@@ -286,7 +530,7 @@ bool Backend::command(const QString &line, QString *problem) {
         *result = argument == "next"       ? (current + 1) % count
                   : argument == "previous" ? (current + count - 1) % count
                   : ok                     ? index
-                                           : names.indexOf(argument);
+                                           : names.indexOf(argument, 0, Qt::CaseInsensitive);
         return *result >= 0 && *result < count;
     };
 
@@ -303,8 +547,13 @@ bool Backend::command(const QString &line, QString *problem) {
             return fail("style takes next, previous, or one of: " + styleNames().join(", "));
         setStyle(index);
     } else if (verb == "palette") {
-        if (!choose(paletteNames(), m_palette, &index))
-            return fail("palette takes next, previous, or one of: " + paletteNames().join(", "));
+        QStringList names = paletteNames();
+        for (const Palette &palette : m_customPalettes)
+            names << palette.name;
+        // A palette of the user's own can have spaces in its name.
+        argument = words.mid(1).join(' ');
+        if (!choose(names, m_palette, &index))
+            return fail("palette takes next, previous, or one of: " + names.join(", "));
         setPalette(index);
     } else if (verb == "opacity") {
         if (!number(m_opacity * 100, &value))
@@ -314,6 +563,15 @@ bool Backend::command(const QString &line, QString *problem) {
         if (!number(m_shade * 100, &value))
             return fail("shade takes a percentage, such as 30, +10 or -10");
         setShade(value / 100);
+    } else if (verb == "auto") {
+        if (argument == "on" || argument == "off" || argument.isEmpty()) {
+            setAutoMode(argument.isEmpty() ? !m_autoMode : argument == "on");
+        } else if (number(m_autoSeconds, &value)) {
+            setAutoSeconds(int(std::clamp(value, 5., 3600.)));
+            setAutoMode(true);
+        } else {
+            return fail("auto takes on, off, or a number of seconds");
+        }
     } else if (verb == "delay") {
         if (!number(m_delay, &value))
             return fail("delay takes milliseconds, such as 200, +50 or -50");

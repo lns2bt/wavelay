@@ -6,6 +6,7 @@
 #include <QSettings>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantList>
 #include <qfloat16.h>
 #include <vector>
 
@@ -36,7 +37,16 @@ class Backend : public QObject {
     Q_PROPERTY(qreal time READ time NOTIFY analyzed)
     Q_PROPERTY(qreal historyHead READ historyHead NOTIFY analyzed)
     Q_PROPERTY(int styleCount READ styleCount CONSTANT)
-    Q_PROPERTY(int paletteCount READ paletteCount CONSTANT)
+    Q_PROPERTY(int paletteCount READ paletteCount NOTIFY customPalettesChanged)
+    Q_PROPERTY(int builtInPalettes READ builtInPalettes CONSTANT)
+    Q_PROPERTY(QVariantList customPalettes READ customPalettes NOTIFY customPalettesChanged)
+    Q_PROPERTY(bool autoMode READ autoMode WRITE setAutoMode NOTIFY autoChanged)
+    Q_PROPERTY(int autoSeconds READ autoSeconds WRITE setAutoSeconds NOTIFY autoChanged)
+    Q_PROPERTY(bool autoShuffle READ autoShuffle WRITE setAutoShuffle NOTIFY autoChanged)
+    Q_PROPERTY(bool autoColors READ autoColors WRITE setAutoColors NOTIFY autoChanged)
+    Q_PROPERTY(bool autoOnBeat READ autoOnBeat WRITE setAutoOnBeat NOTIFY autoChanged)
+    Q_PROPERTY(QList<int> autoStyles READ autoStyles NOTIFY autoChanged)
+    Q_PROPERTY(bool autoHeld MEMBER m_autoHeld NOTIFY autoChanged)
     Q_PROPERTY(bool firstRun READ firstRun CONSTANT)
 
 public:
@@ -50,7 +60,8 @@ public:
     static QStringList styleNames();
     static QStringList paletteNames();
     int styleCount() const { return styleNames().size(); }
-    int paletteCount() const { return paletteNames().size(); }
+    int builtInPalettes() const { return paletteNames().size(); }
+    int paletteCount() const { return builtInPalettes() + m_customPalettes.size(); }
 
     int style() const { return m_style; }
     void setStyle(int style);
@@ -71,6 +82,36 @@ public:
     void setRegion(const QRectF &region);
     QString screenName() const { return m_screenName; }
     void setScreenName(const QString &name);
+
+    // The user's own palettes, each a name and five colors from bass to treble.
+    // They come after the built-in ones, and are numbered here from 0.
+    static constexpr int PaletteColors = 5;
+    struct Palette {
+        QString name;
+        QList<QColor> colors;
+    };
+    QVariantList customPalettes() const;
+    // Both return false and change nothing if that isn't possible.
+    Q_INVOKABLE bool addPalette(const QString &name, const QVariantList &colors); // And picks it.
+    Q_INVOKABLE bool renamePalette(int index, const QString &name);
+    Q_INVOKABLE void setPaletteColor(int index, int slot, const QColor &color);
+    Q_INVOKABLE void removePalette(int index);
+
+    // Changes the picture by itself every so many seconds of sound.
+    bool autoMode() const { return m_autoMode; }
+    void setAutoMode(bool on);
+    int autoSeconds() const { return m_autoSeconds; }
+    void setAutoSeconds(int seconds);
+    bool autoShuffle() const { return m_autoShuffle; }
+    void setAutoShuffle(bool on);
+    bool autoColors() const { return m_autoColors; }
+    void setAutoColors(bool on);
+    bool autoOnBeat() const { return m_autoOnBeat; }
+    void setAutoOnBeat(bool on);
+    QList<int> autoStyles() const { return m_autoStyles; }
+    // Whether a picture takes part. The last one can't be taken out.
+    Q_INVOKABLE void setAutoStyle(int style, bool on);
+
     bool editing() const { return m_editing; }
     void setEditing(bool editing);
     bool firstRun() const { return m_firstRun; }
@@ -103,6 +144,8 @@ public:
 signals:
     void styleChanged();
     void paletteChanged();
+    void customPalettesChanged();
+    void autoChanged();
     void opacityChanged();
     void shadeChanged();
     void sensitivityChanged();
@@ -123,6 +166,11 @@ private:
     void save();
     void fillLive();
     void addHistoryRow();
+    void loadPalettes();
+    QString freeName(const QString &wanted, int except = -1) const;
+    void advanceAuto(double seconds);
+    void autoNext();
+    void changeAuto();
 
     const Ring *m_ring;
     Playhead m_playhead;
@@ -141,6 +189,13 @@ private:
     qreal m_opacity = .85, m_shade = 0, m_sensitivity = 0, m_smoothness = .5;
     QRectF m_region;
     QString m_screenName;
+    QList<Palette> m_customPalettes;
+    bool m_autoMode = false, m_autoShuffle = false, m_autoColors = false, m_autoOnBeat = true;
+    bool m_autoHeld = false; // While a palette is being edited, say.
+    int m_autoSeconds = 30;
+    QList<int> m_autoStyles;
+    QList<int> m_autoBag; // What's left of a shuffled round.
+    double m_autoElapsed = 0;
     bool m_editing = false;
     bool m_audible = false;
     QString m_error;

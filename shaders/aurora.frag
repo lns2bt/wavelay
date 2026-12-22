@@ -6,7 +6,10 @@
 // The spectrum sets how high and how bright each part burns, bass in the
 // middle, left channel to the left and right channel to the right.
 void main() {
-    vec2 uv = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y);
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 uv = vec2(spot.x, 1.0 - spot.y);
     float aspect = clamp(size.x / size.y, 0.6, 5.0);
     vec3 light = vec3(0.0);
 

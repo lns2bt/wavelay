@@ -34,8 +34,22 @@ ApplicationWindow {
         backend.region = Qt.rect(r.x + dx, r.y + dy, r.width + dw, r.height + dh);
     }
 
+    // A field being typed in, or a color picker, keeps the keys to itself.
+    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem?.takesKeys === true
     // Keys only arrive while editing; the rest of the time they go to the video.
-    component Key: Shortcut { enabled: backend.editing }
+    component Key: Shortcut { enabled: backend.editing && !win.typing }
+    // Keys for what isn't there while a palette is being edited.
+    component MainKey: Key { enabled: backend.editing && !win.typing && panel.editedPalette < 0 }
+
+    Connections {
+        target: backend
+        function onEditingChanged() {
+            // Done takes what was being typed, and leaves nothing half open.
+            root.forceActiveFocus();
+            if (!backend.editing)
+                panel.editedPalette = -1;
+        }
+    }
     Key { sequence: "1"; onActivated: backend.style = 0 }
     Key { sequence: "2"; onActivated: backend.style = 1 }
     Key { sequence: "3"; onActivated: backend.style = 2 }
@@ -43,7 +57,7 @@ ApplicationWindow {
     Key { sequence: "5"; onActivated: backend.style = 4 }
     Key { sequence: "6"; onActivated: backend.style = 5 }
     Key { sequence: "7"; onActivated: backend.style = 6 }
-    Key { sequence: "C"; onActivated: backend.palette = (backend.palette + 1) % backend.paletteCount }
+    MainKey { sequence: "C"; onActivated: backend.palette = (backend.palette + 1) % backend.paletteCount }
     Key { sequence: "+"; onActivated: backend.opacity += 0.05 }
     Key { sequence: "-"; onActivated: backend.opacity -= 0.05 }
     Key { sequence: "D"; onActivated: backend.shade = backend.shade > 0.95 ? 0 : backend.shade + 0.1 }
@@ -57,11 +71,27 @@ ApplicationWindow {
     Key { sequence: "Shift+Down"; onActivated: win.nudge(0, 0, 0, 0.01) }
     Key { sequence: "F"; onActivated: win.toggleFull() }
     Key { sequence: "M"; onActivated: backend.nextScreenRequested() }
-    Key { sequence: "R"; onActivated: backend.resetSettings() }
+    MainKey { sequence: "R"; onActivated: backend.resetSettings() }
     Key { sequence: "?"; onActivated: panel.help = !panel.help }
     Key { sequence: "Q"; onActivated: backend.quitRequested() }
-    Key { sequence: "Escape"; onActivated: backend.editing = false }
-    Key { sequence: "Return"; onActivated: backend.editing = false }
+    MainKey { sequence: "A"; onActivated: backend.autoMode = !backend.autoMode }
+    MainKey { sequence: "N"; onActivated: panel.newPalette() }
+    MainKey { sequence: "E"; onActivated: panel.editPalette() }
+    MainKey { sequence: "Tab"; onActivated: panel.firstField(); enabled: backend.editing && !win.typing && panel.editedPalette < 0 && !(win.activeFocusItem instanceof AbstractButton) }
+    // Out of the color picker first, then out of the editor, then done.
+    Shortcut {
+        sequence: "Escape"
+        enabled: backend.editing && !(win.activeFocusItem instanceof TextInput)
+        onActivated: {
+            if (panel.editedPalette < 0) {
+                backend.editing = false;
+            } else {
+                root.forceActiveFocus();
+                panel.editedPalette = -1;
+            }
+        }
+    }
+    MainKey { sequence: "Return"; onActivated: backend.editing = false }
 
     Item {
         id: root

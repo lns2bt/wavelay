@@ -9,198 +9,342 @@ Rectangle {
 
     required property var picture
     property bool help: false
+    // Which of the user's own palettes is being edited, or -1.
+    property int editedPalette: -1
     signal done()
     signal full()
 
     readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit")]
     readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("White"), qsTr("Rainbow")]
 
-    function percent(value) {
-        // Named, so the number is formatted again when the language changes.
-        const language = translator.language;
-        return Number(Math.round(value * 100)).toLocaleString(Qt.locale(), 'f', 0) + " %";
+    // The picture stays the same while its colors are being picked.
+    onEditedPaletteChanged: backend.autoHeld = editedPalette >= 0
+    function editPalette() {
+        if (backend.palette >= backend.builtInPalettes)
+            editedPalette = backend.palette - backend.builtInPalettes;
+        else
+            newPalette();
     }
+    // Starts from the colors that are showing, which beats starting from black.
+    function newPalette() {
+        if (backend.addPalette(qsTr("My colors"), picture.paletteColors(backend.palette)))
+            editedPalette = backend.palette - backend.builtInPalettes;
+    }
+    function firstField() { opacityRow.numberField.entry.forceActiveFocus(Qt.TabFocusReason); }
 
-    implicitWidth: content.implicitWidth + 40
+    implicitWidth: 1080
     implicitHeight: content.implicitHeight + 32
     color: Qt.alpha(theme.background, 0.94)
     border.color: Qt.alpha(theme.foreground, 0.16)
     radius: theme.radius
 
-    // Clicks beside the buttons stay here rather than moving the picture.
-    MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
+    // Clicks beside the buttons stay here rather than moving the picture, and
+    // leave the field that was being typed in.
+    MouseArea {
+        anchors.fill: parent
+        onPressed: panel.forceActiveFocus()
+        onWheel: wheel => wheel.accepted = true
+    }
 
     ColumnLayout {
         id: content
-        anchors.centerIn: parent
-        width: Math.min(implicitWidth, panel.width - 40)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 20
+        anchors.topMargin: 16
         spacing: 12
 
-        Flow {
+        Loader {
+            active: panel.editedPalette >= 0
+            visible: active
             Layout.fillWidth: true
-            Layout.preferredWidth: 760
-            spacing: 6
-            Repeater {
-                model: panel.styles
-                delegate: PanelButton {
-                    required property int index
-                    required property string modelData
-                    objectName: "style" + index
-                    key: String(index + 1)
-                    text: modelData
-                    current: backend.style === index
-                    onClicked: backend.style = index
-                }
+            sourceComponent: PaletteEditor {
+                objectName: "editor"
+                paletteIndex: panel.editedPalette
+                onDone: { panel.forceActiveFocus(); panel.editedPalette = -1; }
             }
         }
 
-        RowLayout {
+        ColumnLayout {
+            visible: panel.editedPalette < 0
             Layout.fillWidth: true
-            spacing: 8
-            Repeater {
-                model: panel.palettes
-                delegate: AbstractButton {
-                    id: swatch
-                    required property int index
-                    required property string modelData
-                    readonly property var tones: panel.picture.paletteColors(index)
-                    objectName: "palette" + index
-                    focusPolicy: Qt.NoFocus
-                    hoverEnabled: true
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 100
-                    implicitHeight: 46
-                    onClicked: backend.palette = index
-                    contentItem: Item {
-                        Rectangle {
-                            width: parent.width
-                            height: 18
-                            radius: Math.min(4, theme.radius)
-                            border.width: backend.palette === swatch.index ? 2 : 0
-                            border.color: theme.foreground
-                            opacity: backend.palette === swatch.index || swatch.hovered ? 1 : 0.65
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.00; color: swatch.tones[0] }
-                                GradientStop { position: 0.25; color: swatch.tones[1] }
-                                GradientStop { position: 0.50; color: swatch.tones[2] }
-                                GradientStop { position: 0.75; color: swatch.tones[3] }
-                                GradientStop { position: 1.00; color: swatch.tones[4] }
+            spacing: 12
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: panel.styles
+                    delegate: PanelButton {
+                        required property int index
+                        required property string modelData
+                        objectName: "style" + index
+                        key: String(index + 1)
+                        text: modelData
+                        current: backend.style === index
+                        onClicked: backend.style = index
+                    }
+                }
+                PanelButton {
+                    objectName: "auto"
+                    key: "A"
+                    text: qsTr("Auto")
+                    toggle: true
+                    implicitHeight: 36
+                    on: backend.autoMode
+                    onClicked: backend.autoMode = !backend.autoMode
+                }
+            }
+
+            // How the pictures change by themselves, and which take part.
+            Flow {
+                objectName: "autoOptions"
+                visible: backend.autoMode
+                Layout.fillWidth: true
+                spacing: 6
+                Row {
+                    spacing: 8
+                    Label { text: qsTr("Change every"); font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                    NumberField {
+                        objectName: "autoSeconds"
+                        name: qsTr("Change every")
+                        height: 30
+                        from: 5; to: 3600; step: 5
+                        unit: "s"
+                        value: backend.autoSeconds
+                        onCommitted: value => backend.autoSeconds = Math.round(value)
+                    }
+                    Item { width: 4; height: 1 }
+                }
+                PanelButton { objectName: "autoOnBeat"; toggle: true; text: qsTr("On the beat"); on: backend.autoOnBeat; onClicked: backend.autoOnBeat = !backend.autoOnBeat }
+                PanelButton { objectName: "autoShuffle"; toggle: true; text: qsTr("Random order"); on: backend.autoShuffle; onClicked: backend.autoShuffle = !backend.autoShuffle }
+                PanelButton { objectName: "autoColors"; toggle: true; text: qsTr("Colors too"); on: backend.autoColors; onClicked: backend.autoColors = !backend.autoColors }
+            }
+            Flow {
+                visible: backend.autoMode
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: qsTr("Pictures"); font.pixelSize: 14; height: 30; verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
+                Repeater {
+                    model: panel.styles
+                    delegate: PanelButton {
+                        required property int index
+                        required property string modelData
+                        objectName: "rotate" + index
+                        toggle: true
+                        text: modelData
+                        on: backend.autoStyles.includes(index)
+                        onClicked: backend.setAutoStyle(index, !on)
+                    }
+                }
+            }
+
+            // Two rows at most; with more palettes than that, it scrolls.
+            Flickable {
+                id: shelf
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(swatches.height, 100)
+                contentHeight: swatches.height
+                clip: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: shelf.contentHeight > shelf.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+
+                Flow {
+                    id: swatches
+                    width: shelf.width - 12
+                    spacing: 8
+                    Repeater {
+                        model: backend.paletteCount
+                        delegate: AbstractButton {
+                            id: swatch
+                            required property int index
+                            readonly property bool own: index >= backend.builtInPalettes
+                            readonly property var tones: panel.picture.paletteColors(index)
+                            readonly property bool current: backend.palette === index
+                            objectName: "palette" + index
+                            focusPolicy: Qt.NoFocus
+                            hoverEnabled: true
+                            width: Math.floor((swatches.width - 6 * 8) / 7)
+                            height: 46
+                            onClicked: backend.palette = index
+                            onDoubleClicked: if (own) panel.editPalette()
+                            contentItem: Item {
+                                Rectangle {
+                                    width: parent.width
+                                    height: 18
+                                    radius: Math.min(4, theme.radius)
+                                    border.width: swatch.current ? 2 : 0
+                                    border.color: theme.foreground
+                                    opacity: swatch.current || swatch.hovered ? 1 : 0.65
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.00; color: swatch.tones[0] }
+                                        GradientStop { position: 0.25; color: swatch.tones[1] }
+                                        GradientStop { position: 0.50; color: swatch.tones[2] }
+                                        GradientStop { position: 0.75; color: swatch.tones[3] }
+                                        GradientStop { position: 1.00; color: swatch.tones[4] }
+                                    }
+                                }
+                                Label {
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    text: swatch.own ? (backend.customPalettes[swatch.index - backend.builtInPalettes]?.name ?? "")
+                                                     : panel.palettes[swatch.index]
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignHCenter
+                                    font.pixelSize: 13
+                                    font.bold: swatch.current
+                                }
                             }
                         }
-                        Label {
-                            anchors.bottom: parent.bottom
-                            width: parent.width
-                            text: swatch.modelData
-                            elide: Text.ElideRight
-                            horizontalAlignment: Text.AlignHCenter
-                            font.pixelSize: 13
-                            font.bold: backend.palette === swatch.index
+                    }
+                    PanelButton {
+                        objectName: "newPalette"
+                        key: "N"
+                        text: qsTr("New")
+                        onClicked: panel.newPalette()
+                    }
+                    PanelButton {
+                        objectName: "editPalette"
+                        visible: backend.palette >= backend.builtInPalettes
+                        key: "E"
+                        text: qsTr("Edit")
+                        onClicked: panel.editPalette()
+                    }
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3
+                columnSpacing: 24
+                rowSpacing: 2
+                uniformCellWidths: true
+
+                LabeledSlider {
+                    id: opacityRow
+                    objectName: "opacity"
+                    Layout.fillWidth: true
+                    label: qsTr("Opacity")
+                    unit: "%"
+                    from: 5; to: 100; keyStep: 5
+                    value: backend.opacity * 100
+                    onMoved: value => backend.opacity = value / 100
+                }
+                LabeledSlider {
+                    objectName: "shade"
+                    Layout.fillWidth: true
+                    label: qsTr("Darken video")
+                    unit: "%"
+                    from: 0; to: 100; keyStep: 5
+                    value: backend.shade * 100
+                    onMoved: value => backend.shade = value / 100
+                }
+                LabeledSlider {
+                    objectName: "sensitivity"
+                    Layout.fillWidth: true
+                    label: qsTr("Sensitivity")
+                    unit: "dB"
+                    from: -15; to: 15; stepSize: 1
+                    value: backend.sensitivity
+                    onMoved: value => backend.sensitivity = value
+                }
+                LabeledSlider {
+                    objectName: "smoothness"
+                    Layout.fillWidth: true
+                    label: qsTr("Smoothness")
+                    unit: "%"
+                    from: 0; to: 100; keyStep: 5
+                    value: backend.smoothness * 100
+                    onMoved: value => backend.smoothness = value / 100
+                }
+                LabeledSlider {
+                    objectName: "delay"
+                    Layout.fillWidth: true
+                    label: qsTr("Sound delay")
+                    unit: "ms"
+                    from: 0; to: 3000; stepSize: 10; keyStep: 10
+                    value: backend.delay
+                    onMoved: value => backend.delay = Math.round(value)
+                }
+                Label {
+                    objectName: "status"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    font.pixelSize: 14
+                    color: backend.error !== "" ? theme.colors.red : theme.foreground
+                    opacity: backend.error !== "" ? 1 : 0.65
+                    text: backend.error !== "" ? qsTr("Can't hear PipeWire: %1").arg(backend.error)
+                        : !backend.audible ? qsTr("No sound is playing")
+                        : qsTr("For slow speakers, until it's on the beat")
+                }
+            }
+
+            // Where the picture is, in percent of the screen.
+            Flow {
+                Layout.fillWidth: true
+                spacing: 18
+                Repeater {
+                    model: [
+                        { name: qsTr("Left"), part: "x" }, { name: qsTr("Top"), part: "y" },
+                        { name: qsTr("Width"), part: "width" }, { name: qsTr("Height"), part: "height" }
+                    ]
+                    delegate: Row {
+                        id: place
+                        required property var modelData
+                        spacing: 8
+                        Label { text: place.modelData.name; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                        NumberField {
+                            objectName: "region-" + place.modelData.part
+                            name: place.modelData.name
+                            unit: "%"
+                            from: place.modelData.part === "width" ? 10 : place.modelData.part === "height" ? 8 : 0
+                            value: backend.region[place.modelData.part] * 100
+                            onCommitted: value => {
+                                const r = backend.region, p = place.modelData.part;
+                                backend.region = Qt.rect(p === "x" ? value / 100 : r.x, p === "y" ? value / 100 : r.y,
+                                                         p === "width" ? value / 100 : r.width, p === "height" ? value / 100 : r.height);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        GridLayout {
-            Layout.fillWidth: true
-            columns: 2
-            columnSpacing: 28
-            rowSpacing: 2
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                PanelButton { key: "F"; text: qsTr("Fill screen"); onClicked: panel.full() }
+                PanelButton { key: "M"; text: qsTr("Next screen"); visible: Qt.application.screens.length > 1; onClicked: backend.nextScreenRequested() }
+                PanelButton { key: "R"; text: qsTr("Reset"); onClicked: backend.resetSettings() }
+                PanelButton { key: "?"; text: qsTr("Shortcuts"); current: panel.help; onClicked: panel.help = !panel.help }
+                PanelButton { key: "Q"; text: qsTr("Quit"); onClicked: backend.quitRequested() }
+                PanelButton { objectName: "done"; key: "Esc"; text: qsTr("Done"); current: true; onClicked: panel.done() }
+            }
 
-            LabeledSlider {
-                objectName: "opacity"
+            GridLayout {
+                objectName: "help"
+                visible: panel.help
                 Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                label: qsTr("Opacity")
-                from: 0.05; to: 1
-                value: backend.opacity
-                valueText: panel.percent(value)
-                onMoved: value => backend.opacity = value
-            }
-            LabeledSlider {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                label: qsTr("Darken video")
-                from: 0; to: 1
-                value: backend.shade
-                valueText: panel.percent(value)
-                onMoved: value => backend.shade = value
-            }
-            LabeledSlider {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                label: qsTr("Sensitivity")
-                from: -15; to: 15; stepSize: 1
-                value: backend.sensitivity
-                valueText: (value > 0 ? "+" : "") + Math.round(value) + " dB"
-                onMoved: value => backend.sensitivity = value
-            }
-            LabeledSlider {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                label: qsTr("Smoothness")
-                from: 0; to: 1
-                value: backend.smoothness
-                valueText: panel.percent(value)
-                onMoved: value => backend.smoothness = value
-            }
-            LabeledSlider {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                label: qsTr("Sound delay")
-                from: 0; to: 3000; stepSize: 10
-                value: backend.delay
-                valueText: Math.round(value) + " ms"
-                onMoved: value => backend.delay = value
-            }
-            Label {
-                objectName: "status"
-                Layout.fillWidth: true
-                Layout.preferredWidth: 360
-                elide: Text.ElideRight
-                font.pixelSize: 14
-                color: backend.error !== "" ? theme.colors.red : theme.foreground
-                opacity: backend.error !== "" ? 1 : 0.65
-                text: backend.error !== "" ? qsTr("Can't hear PipeWire: %1").arg(backend.error)
-                    : !backend.audible ? qsTr("No sound is playing")
-                    : qsTr("For slow speakers, until it's on the beat")
-            }
-        }
-
-        Flow {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 760
-            spacing: 6
-            PanelButton { key: "F"; text: qsTr("Fill screen"); onClicked: panel.full() }
-            PanelButton { key: "M"; text: qsTr("Next screen"); visible: Qt.application.screens.length > 1; onClicked: backend.nextScreenRequested() }
-            PanelButton { key: "R"; text: qsTr("Reset"); onClicked: backend.resetSettings() }
-            PanelButton { key: "?"; text: qsTr("Shortcuts"); current: panel.help; onClicked: panel.help = !panel.help }
-            PanelButton { key: "Q"; text: qsTr("Quit"); onClicked: backend.quitRequested() }
-            PanelButton { objectName: "done"; key: "Esc"; text: qsTr("Done"); current: true; onClicked: panel.done() }
-        }
-
-        GridLayout {
-            objectName: "help"
-            visible: panel.help
-            Layout.fillWidth: true
-            columns: 4
-            columnSpacing: 16
-            rowSpacing: 4
-            Repeater {
-                model: [
-                    "1 – 7", qsTr("Choose the picture"), "C", qsTr("Next colors"),
-                    "+  −", qsTr("Opacity"), "D", qsTr("Darken video"),
-                    "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"),
-                    "Esc", qsTr("Done"), "Q", qsTr("Quit")
-                ]
-                delegate: Label {
-                    required property int index
-                    required property string modelData
-                    text: modelData
-                    font.pixelSize: 13
-                    font.bold: index % 2 === 0
-                    color: index % 2 === 0 ? theme.accent : theme.foreground
+                columns: 6
+                columnSpacing: 16
+                rowSpacing: 4
+                Repeater {
+                    model: [
+                        "1 – 7", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
+                        "C", qsTr("Next colors"), "N", qsTr("New colors"), "E", qsTr("Edit your colors"),
+                        "+  −", qsTr("Opacity"), "D", qsTr("Darken video"), "F", qsTr("Fill screen"),
+                        "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"), "Q", qsTr("Quit")
+                    ]
+                    delegate: Label {
+                        required property int index
+                        required property string modelData
+                        text: modelData
+                        font.pixelSize: 13
+                        font.bold: index % 2 === 0
+                        color: index % 2 === 0 ? theme.accent : theme.foreground
+                    }
                 }
             }
         }

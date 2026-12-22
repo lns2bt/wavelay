@@ -5,7 +5,10 @@
 // The past few seconds as mountain ranges running to the horizon, the newest
 // in front. Nearer ranges hide the lines behind them, but not the video.
 void main() {
-    vec2 at = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) * size;
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 at = vec2(spot.x, 1.0 - spot.y) * size;
     vec2 uv = at / size;
     const int Ranges = 30;
     const float Spacing = 5.0; // In rows of the history.

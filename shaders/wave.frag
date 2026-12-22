@@ -5,7 +5,10 @@
 // The sound wave itself as a ribbon of silk: threads spun between the left and
 // the right channel, twisting slowly around each other.
 void main() {
-    vec2 at = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) * size;
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 at = vec2(spot.x, 1.0 - spot.y) * size;
     vec2 uv = at / size;
     float x = uv.x;
     float y = at.y - size.y * 0.5;
@@ -15,7 +18,7 @@ void main() {
     float e = 2.0 / size.x;
     vec2 here = wave(x).rg, next = wave(x + e).rg;
     vec3 light = vec3(0.0);
-    if (abs(y) > reach * 1.5 + 70.0) { // Nothing glows this far out.
+    if (abs(y) > reach * 1.35 + 45.0) { // Nothing glows this far out.
         emitLight(light, feather(uv, vec2(0.10, 0.05)));
         return;
     }

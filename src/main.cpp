@@ -31,7 +31,8 @@ Started again, it switches the running overlay to edit mode and back.
 Commands for a running overlay:
   edit              switch edit mode on or off (starts wavelay if it isn't running)
   style <name>      aurora, bars, line, wave, spectrogram, horizon, orbit, next, previous
-  palette <name>    aurora, sunrise, theme, white, rainbow, next, previous
+  palette <name>    aurora, sunrise, theme, white, rainbow, next, previous, or your own
+  auto <n>          change the picture every n seconds; also: on, off
   opacity <n>       in percent: 70, +10, -10
   shade <n>         how much to darken the video behind, in percent
   delay <n>         hold the picture back by milliseconds, for slow speakers

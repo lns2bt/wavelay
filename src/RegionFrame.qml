@@ -15,6 +15,7 @@ Item {
     property point from
 
     function begin(mouse, area) {
+        frame.forceActiveFocus(); // Out of a field that was being typed in.
         before = Qt.rect(x, y, width, height);
         from = area.mapToItem(parent, mouse.x, mouse.y);
     }

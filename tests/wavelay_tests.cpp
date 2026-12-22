@@ -395,6 +395,144 @@ private slots:
         }
     }
 
+    void backendKeepsPalettesOfItsOwn() {
+        QTemporaryDir dir;
+        const Ring ring;
+        const QVariantList colors{QColor("red"), QColor("#123456"), QColor("blue"), QColor("lime"), QColor("white")};
+        const int first = Backend::paletteNames().size();
+        {
+            Backend backend(&ring, dir.filePath("wavelay.conf"));
+            QVERIFY(!backend.addPalette("Too few", {QColor("red")}));
+            QVERIFY(!backend.addPalette("  ", colors));
+            QVERIFY(backend.addPalette("Lagerfeuer, Nacht", colors));
+            QCOMPARE(backend.palette(), first); // Making one picks it.
+            QVERIFY(backend.addPalette("lagerfeuer, nacht", colors)); // A name is only there once.
+            QVERIFY(backend.addPalette("Aurora", colors));
+            QCOMPARE(backend.paletteCount(), first + 3);
+            QCOMPARE(backend.customPalettes()[1].toMap()["name"].toString(), QString("lagerfeuer, nacht 2"));
+            QCOMPARE(backend.customPalettes()[2].toMap()["name"].toString(), QString("Aurora 2"));
+            backend.setPaletteColor(0, 2, QColor("#abcdef"));
+            backend.setPaletteColor(0, 9, QColor("red"));
+            backend.setPaletteColor(7, 0, QColor("red"));
+            QVERIFY(backend.renamePalette(1, "Meer"));
+            QVERIFY(!backend.renamePalette(1, " "));
+            QString problem;
+            QVERIFY(backend.command("palette lagerfeuer, nacht", &problem));
+            QCOMPARE(backend.palette(), first);
+            QVERIFY(backend.command("palette meer", &problem));
+            QCOMPARE(backend.palette(), first + 1);
+        }
+        {
+            Backend backend(&ring, dir.filePath("wavelay.conf"));
+            QCOMPARE(backend.paletteCount(), first + 3);
+            QCOMPARE(backend.palette(), first + 1);
+            const QVariantMap kept = backend.customPalettes()[0].toMap();
+            QCOMPARE(kept["name"].toString(), QString("Lagerfeuer, Nacht"));
+            QCOMPARE(kept["colors"].toList()[2].value<QColor>(), QColor("#abcdef"));
+            // Resetting leaves them alone.
+            backend.resetSettings();
+            QCOMPARE(backend.paletteCount(), first + 3);
+            // Removing one before the current keeps the current; removing the current goes to the first.
+            backend.setPalette(first + 1);
+            backend.removePalette(0);
+            QCOMPARE(backend.palette(), first);
+            backend.removePalette(0);
+            QCOMPARE(backend.palette(), 0);
+            QCOMPARE(backend.paletteCount(), first + 1);
+        }
+        Backend backend(&ring, dir.filePath("wavelay.conf"));
+        QCOMPARE(backend.paletteCount(), first + 1);
+        QCOMPARE(backend.customPalettes()[0].toMap()["name"].toString(), QString("Aurora 2"));
+    }
+
+    void autoModeChangesThePicture() {
+        QTemporaryDir dir;
+        Ring ring;
+        Backend backend(&ring, dir.filePath("wavelay.conf"));
+        std::vector<float> tone(800 * 2); // Cheaper than a whole tune.
+        for (int i = 0; i < 800; ++i)
+            tone[i * 2] = tone[i * 2 + 1] = .3f * std::sin(2 * float(M_PI) * i / 100);
+        auto play = [&](double seconds) {
+            for (int frame = 0; frame < seconds * 60; ++frame) {
+                ring.write(tone.data(), 800);
+                backend.tick(1 / 60.);
+            }
+        };
+        backend.setAutoSeconds(1);
+        QCOMPARE(backend.autoSeconds(), 5);
+        backend.setAutoOnBeat(false);
+        play(6);
+        QCOMPARE(backend.style(), 0); // Off until it's switched on.
+        backend.setAutoMode(true);
+        play(4.5);
+        QCOMPARE(backend.style(), 0);
+        play(1);
+        QCOMPARE(backend.style(), 1);
+        // A picture picked by hand gets its full time too.
+        backend.setStyle(3);
+        play(4.5);
+        QCOMPARE(backend.style(), 3);
+        // Only the chosen ones, and around from the last to the first.
+        for (int style : {0, 3, 4, 5})
+            backend.setAutoStyle(style, false);
+        QCOMPARE(backend.autoStyles(), QList<int>({1, 2, 6}));
+        play(1);
+        QCOMPARE(backend.style(), 6);
+        play(5.1);
+        QCOMPARE(backend.style(), 1);
+        for (int style : {1, 2, 6})
+            backend.setAutoStyle(style, false);
+        QCOMPARE(backend.autoStyles(), QList<int>({6})); // The last one stays.
+        for (int style = 0; style < 7; ++style)
+            backend.setAutoStyle(style, true);
+
+        // Shuffled, each comes up once a round, and the colors change along.
+        backend.setAutoShuffle(true);
+        backend.setAutoColors(true);
+        QSignalSpy changes(&backend, &Backend::styleChanged);
+        QSet<int> met;
+        for (int i = 0; i < 6; ++i) {
+            const int palette = backend.palette();
+            play(5.05);
+            met << backend.style();
+            QVERIFY(backend.palette() != palette);
+        }
+        QCOMPARE(changes.count(), 6);
+        QCOMPARE(met.size(), 6);
+
+        // Held while a palette is being edited, and still in a silence.
+        backend.setProperty("autoHeld", true);
+        play(6);
+        QCOMPARE(changes.count(), 6);
+    }
+
+    void autoModeWaitsForTheBeat() {
+        QTemporaryDir dir;
+        Demo demo;
+        Backend backend(&demo.ring(), dir.filePath("wavelay.conf"));
+        backend.setAutoSeconds(5);
+        backend.setAutoMode(true);
+        bool onBeat = false;
+        connect(&backend, &Backend::styleChanged, this, [&] { onBeat = backend.beat() == 1; });
+        int frames = 0;
+        for (; frames < 60 * 7 && backend.style() == 0; ++frames) {
+            demo.write(800);
+            backend.tick(1 / 60.);
+        }
+        QCOMPARE(backend.style(), 1);
+        QVERIFY(onBeat);
+        QVERIFY(frames >= 60 * 5);
+        // The settings come back.
+        QString problem;
+        QVERIFY(backend.command("auto 45", &problem));
+        QCOMPARE(backend.autoSeconds(), 45);
+        QVERIFY(backend.command("auto off", &problem));
+        QVERIFY(!backend.autoMode());
+        QVERIFY(backend.command("auto", &problem));
+        QVERIFY(backend.autoMode());
+        QVERIFY(!backend.command("auto maybe", &problem));
+    }
+
     void backendFallsAsleepAndWakes() {
         QTemporaryDir dir;
         Demo demo;
@@ -679,7 +817,7 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        window->resize(1200, 800);
+        window->resize(1200, 1000);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
         window->requestActivate();
@@ -723,26 +861,27 @@ private slots:
             QTest::mouseMove(window, (from + by).toPoint());
             QTest::mouseRelease(window, Qt::LeftButton, {}, (from + by).toPoint());
         };
-        backend.setRegion(QRectF(.25, .5, .4, .3)); // 300, 400, 480 by 240
+        backend.setRegion(QRectF(.25, .6, .4, .24)); // 300, 600, 480 by 240
         // The slider changes the opacity, and still follows the keys after.
         auto *slider = item(item(root, "opacity"), "slider");
         QVERIFY(slider);
         drag(slider->mapToScene(slider->boundingRect().center()), {200, 0});
         QCOMPARE(backend.opacity(), 1.);
         QTest::keyClick(window, Qt::Key_Minus);
-        QCOMPARE(slider->property("value").toDouble(), .95);
+        QCOMPARE(slider->property("value").toDouble(), 95.);
 
         // Inside, it moves; at an edge or a corner it resizes, with the
         // opposite side staying put.
-        drag({500, 520}, {60, 40});
-        QCOMPARE(QRectF(stage->position(), stage->size()).toRect(), QRect(360, 440, 480, 240));
-        drag({840, 680}, {90, 60});
-        QCOMPARE(QRectF(stage->position(), stage->size()).toRect(), QRect(360, 440, 570, 300));
-        drag({361, 590}, {-110, 0});
-        QCOMPARE(QRectF(stage->position(), stage->size()).toRect(), QRect(250, 440, 680, 300));
-        drag({929, 600}, {-2000, 0}); // Not past the smallest size.
-        QCOMPARE(QRectF(stage->position(), stage->size()).toRect(), QRect(250, 440, 120, 300));
-        drag({300, 500}, {-240, 0}); // Close to the edge, it snaps.
+        auto shown = [&] { return QRectF(stage->position(), stage->size()).toRect(); };
+        drag({500, 720}, {60, 40});
+        QCOMPARE(shown(), QRect(360, 640, 480, 240));
+        drag({840, 880}, {90, 60});
+        QCOMPARE(shown(), QRect(360, 640, 570, 300));
+        drag({361, 790}, {-110, 0});
+        QCOMPARE(shown(), QRect(250, 640, 680, 300));
+        drag({929, 800}, {-2000, 0}); // Not past the smallest size.
+        QCOMPARE(shown(), QRect(250, 640, 120, 300));
+        drag({300, 700}, {-240, 0}); // Close to the edge, it snaps.
         QCOMPARE(stage->x(), 0.);
 
         QTest::keyClick(window, Qt::Key_F);
@@ -755,6 +894,115 @@ private slots:
         auto *help = item(root, "help");
         QTest::keyClick(window, '?');
         QVERIFY(help->isVisible());
+
+        // Numbers can be typed. Tab goes to the first field, and while one has
+        // the keys, digits and letters don't pick pictures.
+        auto type = [&](const char *text) {
+            for (const char *c = text; *c; ++c)
+                QTest::keyClick(window, *c);
+        };
+        const int style = backend.style(), palette = backend.palette();
+        QTest::keyClick(window, Qt::Key_Tab);
+        type("72");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.opacity(), .72);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(backend.opacity(), .77);
+        QTest::keyClick(window, Qt::Key_Tab); // On to darkening, which leaving takes too.
+        type("35");
+        QTest::keyClick(window, Qt::Key_Tab);
+        QCOMPARE(backend.shade(), .35);
+        type("-4");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.sensitivity(), -4.);
+        type("9");
+        QTest::keyClick(window, Qt::Key_Escape); // Never mind.
+        QCOMPARE(backend.sensitivity(), -4.);
+        QVERIFY(backend.editing());
+        QCOMPARE(backend.style(), style);
+        QCOMPARE(backend.palette(), palette);
+        click("region-width");
+        type("50,5");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.region().width(), .505);
+        type("999");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.region().width(), 1.);
+        QCOMPARE(item(item(root, "region-width"), "input")->property("text").toString(), QString("100"));
+        QTest::keyClick(window, Qt::Key_Escape);
+
+        // The auto mode has its options in the panel once it's on.
+        QVERIFY(!item(root, "autoOptions")->isVisible());
+        QTest::keyClick(window, Qt::Key_A);
+        QVERIFY(backend.autoMode());
+        QTRY_VERIFY(item(root, "autoSeconds")->width() > 0 && item(root, "autoOptions")->isVisible());
+        QTest::qWait(50);
+        click("autoSeconds");
+        type("45");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.autoSeconds(), 45);
+        QTest::keyClick(window, Qt::Key_Escape);
+        click("autoShuffle");
+        QVERIFY(backend.autoShuffle());
+        click("rotate2");
+        QVERIFY(!backend.autoStyles().contains(2));
+        QTest::keyClick(window, Qt::Key_A);
+
+        // A palette of one's own: made, picked by eye, typed in, named, deleted.
+        QTest::keyClick(window, Qt::Key_N);
+        QCOMPARE(backend.palette(), 5);
+        QTRY_VERIFY(item(root, "editor"));
+        QTest::qWait(50);
+        QVERIFY(!item(root, "styles") && !item(root, "style0")->isVisible());
+        auto color = [&](int slot) {
+            return backend.customPalettes()[0].toMap()["colors"].toList()[slot].value<QColor>();
+        };
+        click("slot2");
+        click("code");
+        type("#3366cc");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(color(2), QColor("#3366cc"));
+        QTRY_COMPARE_WITH_TIMEOUT(stage->property("color2").value<QColor>(), QColor("#3366cc"), 3000);
+        type("nope"); // Not a color, so it goes back.
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(color(2), QColor("#3366cc"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(item(root, "editor"));
+        auto *square = item(root, "square");
+        QTest::mouseClick(window, Qt::LeftButton, {}, square->mapToScene({square->width() - 1, 1}).toPoint());
+        QVERIFY(color(2).hsvSaturationF() > .97 && color(2).valueF() > .97);
+        const qreal before = backend.region().x();
+        QTest::keyClick(window, Qt::Key_Left); // The picker's, not the frame's.
+        QVERIFY(color(2).hsvSaturationF() < .985);
+        QCOMPARE(backend.region().x(), before);
+        QTest::mouseClick(window, Qt::LeftButton, {}, item(root, "hue")->mapToScene({10, 1}).toPoint());
+        QVERIFY(color(2).red() > 240 && color(2).blue() < 40);
+        click("paletteName");
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        type("Lava");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.customPalettes()[0].toMap()["name"].toString(), QString("Lava"));
+        click("editorDone");
+        QTRY_VERIFY(!item(root, "editor"));
+        QVERIFY(backend.editing());
+        QTest::keyClick(window, Qt::Key_E);
+        QTRY_VERIFY(item(root, "removePalette"));
+        QTest::qWait(50);
+        click("removePalette");
+        QCOMPARE(backend.paletteCount(), 6); // It asks first.
+        click("removePalette");
+        QCOMPARE(backend.paletteCount(), 5);
+        QCOMPARE(backend.palette(), 0);
+        QTRY_VERIFY(!item(root, "editor"));
+
+        // Pictures change over one at a time, however fast they are picked.
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key(Qt::Key_1 + i));
+        auto *first = item(root, "first"), *second = item(root, "second");
+        QVERIFY(first->isVisible() && second->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!stage->property("changing").toBool(), 4000);
+        QVERIFY(first->isVisible() != second->isVisible());
+        QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 6);
 
         QSignalSpy quit(&backend, &Backend::quitRequested);
         QTest::keyClick(window, Qt::Key_Q);

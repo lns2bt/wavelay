@@ -6,7 +6,10 @@
 // a corona that is the spectrum, and a sunrise wandering along the rim. A wide
 // picture shows the curve of the horizon, a square one the whole globe.
 void main() {
-    vec2 uv = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y);
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 uv = vec2(spot.x, 1.0 - spot.y);
     vec2 p = (uv - 0.5) * size;
     bool globe = size.x < size.y * 1.7;
 

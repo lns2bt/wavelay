@@ -5,7 +5,10 @@
 // One bright line over the whole spectrum, a veil of light below it, and its
 // own past drifting up and away behind it like breath.
 void main() {
-    vec2 at = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) * size;
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 at = vec2(spot.x, 1.0 - spot.y) * size;
     vec2 uv = at / size;
     float foot = size.y * 0.14;
     float reach = size.y * 0.64;

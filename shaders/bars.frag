@@ -5,7 +5,10 @@
 // Glass bars standing on still water, each with a spark that rises with it and
 // falls back slowly.
 void main() {
-    vec2 at = vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) * size;
+    vec2 spot = place();
+    if (gone())
+        return;
+    vec2 at = vec2(spot.x, 1.0 - spot.y) * size;
     float margin = min(size.x * 0.03, 28.0);
     float water = size.y * 0.24;
     float top = size.y * 0.97 - water;
@@ -37,7 +40,7 @@ void main() {
     vec3 tint = ramp(tone * 0.78 + up * 0.26);
     float edge = smoothstep(-radius * 0.95, 0.0, body);
     float gloss = exp(-pow((dx + radius * 0.36) / (radius * 0.26), 2.0)) * 0.30;
-    vec3 light = tint * inside * (0.22 + 0.95 * pow(clamp(y / height, 0.0, 1.0), 1.5) + 0.40 * edge + gloss) * (0.75 + 0.6 * now.a);
+    vec3 light = tint * inside * (mix(0.22, 0.46, solid) + 0.95 * pow(clamp(y / height, 0.0, 1.0), 1.5) + 0.40 * edge + gloss) * (0.75 + 0.6 * now.a);
     light += vec3(1.0) * inside * smoothstep(radius * 2.6, 0.0, abs(height - y)) * 0.26 * now.a;
 
     // Glow around the crowns, from the smooth spectrum so neighbors blend.
