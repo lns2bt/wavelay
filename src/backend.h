@@ -32,6 +32,7 @@ class Backend : public QObject {
     Q_PROPERTY(qreal titleSize READ titleSize WRITE setTitleSize NOTIFY titleChanged)
     Q_PROPERTY(qreal titleShade READ titleShade WRITE setTitleShade NOTIFY titleChanged)
     Q_PROPERTY(bool titlePulse READ titlePulse WRITE setTitlePulse NOTIFY titleChanged)
+    Q_PROPERTY(bool progressPulse READ progressPulse WRITE setProgressPulse NOTIFY titleChanged)
     Q_PROPERTY(bool titleColors READ titleColors WRITE setTitleColors NOTIFY titleChanged)
     Q_PROPERTY(QPointF titlePlace READ titlePlace WRITE setTitlePlace NOTIFY titleChanged)
     Q_PROPERTY(QPointF clockPlace READ clockPlace WRITE setClockPlace NOTIFY titleChanged)
@@ -51,6 +52,7 @@ class Backend : public QObject {
     Q_PROPERTY(qreal beat READ beat NOTIFY analyzed)
     Q_PROPERTY(qreal time READ time NOTIFY analyzed)
     Q_PROPERTY(qreal historyHead READ historyHead NOTIFY analyzed)
+    Q_PROPERTY(qreal travel READ travel NOTIFY analyzed)
     Q_PROPERTY(int styleCount READ styleCount CONSTANT)
     Q_PROPERTY(int paletteCount READ paletteCount NOTIFY customPalettesChanged)
     Q_PROPERTY(int builtInPalettes READ builtInPalettes CONSTANT)
@@ -75,7 +77,7 @@ public:
     static QStringList styleNames();
     static QStringList paletteNames();
     // The one that takes its colors from the album's cover.
-    static constexpr int CoverPalette = 5;
+    static constexpr int CoverPalette = 4;
     int styleCount() const { return styleNames().size(); }
     int builtInPalettes() const { return paletteNames().size(); }
     int paletteCount() const { return builtInPalettes() + m_customPalettes.size(); }
@@ -109,6 +111,8 @@ public:
     // Whether the words swell and glow with it as well.
     bool titlePulse() const { return m_titlePulse; }
     void setTitlePulse(bool pulse);
+    bool progressPulse() const { return m_progressPulse; }
+    void setProgressPulse(bool pulse);
     // Where on the screen the song stands, and the clock with the moon: from 0,
     // flush with the left or the top, to 1, flush with the other side.
     QPointF titlePlace() const { return m_titlePlace; }
@@ -175,6 +179,9 @@ public:
     qreal beat() const { return m_analyzer.beat(); }
     qreal time() const { return m_time; }
     qreal historyHead() const;
+    qreal travel() const { return m_travel; }
+    // Whether the song has a cover with colors, for the auto mode.
+    void setCoverReady(bool ready) { m_coverReady = ready; }
 
     // Called once per frame while there is something to show.
     Q_INVOKABLE void tick(qreal seconds);
@@ -229,6 +236,8 @@ private:
     quint64 m_historyCount = 0;
     double m_historyPhase = 0;
     double m_time = 0;
+    double m_travel = 0; // How far the flight in "warp" has come.
+    bool m_coverReady = false;
     double m_silence = 0;
 
     QSettings m_settings;
@@ -242,6 +251,7 @@ private:
     qreal m_titleShade = .4;
     bool m_titleColors = true;
     bool m_titlePulse = false;
+    bool m_progressPulse = true;
     QPointF m_titlePlace, m_clockPlace;
     bool m_showClock = true;
     bool m_showProgress = true;

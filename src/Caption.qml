@@ -110,7 +110,9 @@ Item {
         stage: caption.stage
         source: "progress"
         reveal: caption.progress
-        pulse: caption.swell
+        // On its own, as a line can move where letters had better keep still.
+        pulse: backend.progressPulse ? 1 : 0
+        Behavior on pulse { NumberAnimation { duration: 700 } }
         readonly property real unit: Math.max(0.8, caption.textSize / 24)
         property real there: caption.measured && caption.title !== "" ? 1 : 0
         Behavior on there { NumberAnimation { duration: 900 } }

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 
 class QNetworkReply;
@@ -30,11 +31,14 @@ signals:
     void changed();
 
 private:
+    void fetch();
     void read(const QByteArray &data);
     void setColors(const QStringList &colors);
 
     QNetworkAccessManager m_network;
     QPointer<QNetworkReply> m_reply;
     QUrl m_url;
+    QTimer m_again;
+    int m_failures = 0;
     QStringList m_colors;
 };

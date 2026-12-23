@@ -24,23 +24,33 @@ QColor glowing(double hue, double saturation) {
     return color;
 }
 
-// Halfway between two, as bright as they are.
-QColor between(const QColor &a, const QColor &b) {
-    const double red = a.redF() + b.redF(), green = a.greenF() + b.greenF(), blue = a.blueF() + b.blueF();
-    const double most = std::max({red, green, blue, .001});
-    return QColor::fromRgbF(float(red / most), float(green / most), float(blue / most));
+// Halfway around the color wheel, the short way. Mixing the light of two colors
+// that face each other would only make white.
+QColor between(double hueA, double saturationA, double hueB, double saturationB) {
+    double way = wrap(hueB - hueA);
+    if (way > .5)
+        way -= 1;
+    return glowing(hueA + way / 2, (saturationA + saturationB) / 2);
 }
 
 } // namespace
 
-Cover::Cover(QObject *parent) : QObject(parent) {}
+Cover::Cover(QObject *parent) : QObject(parent) {
+    m_again.setSingleShot(true);
+    connect(&m_again, &QTimer::timeout, this, &Cover::fetch);
+}
 
 void Cover::setUrl(const QUrl &url) {
     if (url == m_url)
         return;
     m_url = url;
-    if (m_reply)
-        m_reply->abort();
+    m_failures = 0;
+    m_again.stop();
+    // Forgotten before it's stopped, so that it doesn't count as a failure.
+    if (QNetworkReply *old = m_reply) {
+        m_reply = nullptr;
+        old->abort();
+    }
     if (url.isLocalFile()) {
         QFile file(url.toLocalFile());
         read(file.open(QIODevice::ReadOnly) ? file.read(MostBytes) : QByteArray());
@@ -50,7 +60,11 @@ void Cover::setUrl(const QUrl &url) {
         setColors({});
         return;
     }
-    QNetworkRequest request(url);
+    fetch();
+}
+
+void Cover::fetch() {
+    QNetworkRequest request(m_url);
     request.setTransferTimeout(10000);
     QNetworkReply *reply = m_network.get(request);
     m_reply = reply;
@@ -63,7 +77,13 @@ void Cover::setUrl(const QUrl &url) {
         if (reply != m_reply)
             return; // The next song's cover is already on its way.
         m_reply = nullptr;
-        read(reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray());
+        if (reply->error() == QNetworkReply::NoError) {
+            read(reply->readAll());
+        } else if (++m_failures < 4) {
+            m_again.start(m_failures * 2000); // The network may only be waking up.
+        } else {
+            setColors({});
+        }
     });
 }
 
@@ -112,9 +132,16 @@ QStringList Cover::colorsOf(const QImage &source) {
     }
 
     QList<QColor> colors;
-    if (colorful / (image.width() * image.height()) < .02) {
-        // A black and white cover makes white light.
-        colors = {QColor("#a9b8ca"), QColor("#cbd5e1"), QColor("#e8edf3"), QColor("#ffffff"), QColor("#ffffff")};
+    if (colorful / (image.width() * image.height()) < .006) {
+        // A black and white cover has no color to give, and white light would be
+        // dull, so it gets a gradient that is always the same for this cover.
+        quint32 sum = 7;
+        for (int y = 0; y < image.height(); y += 4)
+            for (int x = 0; x < image.width(); x += 4)
+                sum = sum * 31 + quint32(qGray(image.pixel(x, y)) / 8);
+        const double hue = (sum % 360) / 360.;
+        for (int i = 0; i < 5; ++i)
+            colors << glowing(hue + i * .085, .78);
     } else {
         struct Peak {
             double hue, saturation;
@@ -140,7 +167,7 @@ QStringList Cover::colorsOf(const QImage &source) {
                 offset += left[i] * d;
                 vivid += left[i] > 0 ? saturation[i] : 0;
             }
-            peaks << Peak{wrap((best + .5 + offset / sum) / Hues), std::clamp(vivid / sum * 1.15, .45, .92)};
+            peaks << Peak{wrap((best + .5 + offset / sum) / Hues), std::clamp(vivid / sum * 1.2, .66, .92)};
             for (int d = -4; d <= 4; ++d)
                 left[(best + d + Hues) % Hues] = 0;
         }
@@ -159,16 +186,18 @@ QStringList Cover::colorsOf(const QImage &source) {
         std::rotate(peaks.begin(), peaks.begin() + start, peaks.end());
 
         const Peak a = peaks.first(), b = peaks.last();
+        const QColor one = glowing(a.hue, a.saturation), last = glowing(b.hue, b.saturation);
         if (peaks.size() == 1) {
-            colors = {glowing(a.hue - .06, a.saturation), glowing(a.hue - .02, a.saturation), glowing(a.hue, a.saturation * .75),
-                      glowing(a.hue + .03, a.saturation * .85), glowing(a.hue + .07, a.saturation)};
+            // One color alone reaches out to its neighbors.
+            for (int i = -2; i <= 2; ++i)
+                colors << glowing(a.hue + i * .055, a.saturation);
         } else if (peaks.size() == 2) {
-            const QColor one = glowing(a.hue, a.saturation), two = glowing(b.hue, b.saturation);
-            colors = {one, glowing(a.hue + .02, a.saturation * .8), between(one, two), glowing(b.hue - .02, b.saturation * .8), two};
+            colors = {one, glowing(a.hue + .02, a.saturation * .9), between(a.hue, a.saturation, b.hue, b.saturation),
+                      glowing(b.hue - .02, b.saturation * .9), last};
         } else {
-            const QColor one = glowing(a.hue, a.saturation), two = glowing(peaks[1].hue, peaks[1].saturation),
-                         three = glowing(b.hue, b.saturation);
-            colors = {one, between(one, two), two, between(two, three), three};
+            const Peak m = peaks[1];
+            colors = {one, between(a.hue, a.saturation, m.hue, m.saturation), glowing(m.hue, m.saturation),
+                      between(m.hue, m.saturation, b.hue, b.saturation), last};
         }
     }
     QStringList names;

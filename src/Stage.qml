@@ -13,7 +13,14 @@ Item {
     // 0 while there's nothing to hear, 1 while there is.
     property real presence: active ? 1 : 0
 
-    readonly property var sources: ["aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit", "eclipse", "galaxy", "meteors"]
+    readonly property var sources: ["aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit", "eclipse", "galaxy", "meteors", "blackhole", "saturn", "nebula", "warp"]
+    // What a pixel of a picture costs, where that's more than usual.
+    readonly property var efforts: ({12: 1.6, 13: 1.25})
+    // Theme colors are made for text, and as light the pale ones look white.
+    function vivid(color) {
+        return color.hsvHue < 0 ? color : Qt.hsva(color.hsvHue, Math.max(0.68, color.hsvSaturation), 1, 1)
+    }
+
     function paletteColors(index) {
         if (index >= backend.builtInPalettes) {
             const own = backend.customPalettes[index - backend.builtInPalettes];
@@ -21,11 +28,10 @@ Item {
                 return own.colors;
         }
         switch (index) {
-        case 1: return ["#2458ff", "#35b6ff", "#ffe9b8", "#ff9a3d", "#ff4a4a"];
-        case 2: return [stageItem.accent, themeColors.cyan, themeColors.blue, themeColors.magenta, themeColors.foreground];
-        case 3: return ["#b9c6d6", "#d5dee9", "#ecf1f7", "#ffffff", "#ffffff"];
-        case 4: return ["#ff3d55", "#ffb52e", "#3dffa0", "#2fa6ff", "#b05bff"];
-        case 5: if (cover.colors.length === 5) return cover.colors;
+        case 1: return ["#2458ff", "#35b6ff", "#ffcf6b", "#ff9a3d", "#ff4a4a"];
+        case 2: return [themeColors.green, themeColors.cyan, stageItem.accent, themeColors.magenta, themeColors.red].map(stageItem.vivid);
+        case 3: return ["#ff3d55", "#ffb52e", "#3dffa0", "#2fa6ff", "#b05bff"];
+        case 4: if (cover.colors.length === 5) return cover.colors;
         }
         return ["#35ff9b", "#14e8c4", "#2fa6ff", "#8a5bff", "#ff62cf"];
     }
@@ -120,6 +126,7 @@ Item {
             stage: stageItem
             source: stageItem.sources[style]
             soft: style === 0
+            effort: stageItem.efforts[style] ?? 1
             visible: stageItem.showing === first || role !== 0
             Component.onCompleted: style = backend.style
         }
@@ -130,6 +137,7 @@ Item {
             stage: stageItem
             source: stageItem.sources[style]
             soft: style === 0
+            effort: stageItem.efforts[style] ?? 1
             visible: stageItem.showing === second || role !== 0
         }
     }

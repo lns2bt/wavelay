@@ -451,12 +451,12 @@ private slots:
         const Ring ring;
         Backend backend(&ring, dir.filePath("wavelay.conf"));
         QString problem;
-        QVERIFY(backend.command("style meteors", &problem));
-        QCOMPARE(backend.style(), 9);
+        QVERIFY(backend.command("style warp", &problem));
+        QCOMPARE(backend.style(), 13);
         QVERIFY(backend.command("style next", &problem));
         QCOMPARE(backend.style(), 0);
         QVERIFY(backend.command("style previous", &problem));
-        QCOMPARE(backend.style(), 9);
+        QCOMPARE(backend.style(), 13);
         QVERIFY(backend.command("style 2", &problem));
         QCOMPARE(backend.style(), 1);
         QVERIFY(backend.command("opacity 50", &problem));
@@ -483,6 +483,9 @@ private slots:
         QVERIFY(!backend.titlePulse()); // Only for those who ask for it.
         QVERIFY(backend.command("beat on", &problem));
         QVERIFY(backend.titlePulse());
+        QVERIFY(backend.progressPulse());
+        QVERIFY(backend.command("progress-pulse off", &problem));
+        QVERIFY(!backend.progressPulse() && backend.showProgress() && backend.titlePulse());
         QVERIFY(backend.command("title-place 50 120", &problem));
         QCOMPARE(backend.titlePlace(), QPointF(.5, 1));
         QVERIFY(backend.command("clock-place 0 25", &problem));
@@ -502,11 +505,34 @@ private slots:
         QSignalSpy quit(&backend, &Backend::quitRequested);
         QVERIFY(backend.command("quit", &problem));
         QCOMPARE(quit.count(), 1);
-        for (const char *wrong : {"", "style", "style 11", "style 0", "style blob", "opacity", "opacity much", "opacity nan", "dance"}) {
+        for (const char *wrong : {"", "style", "style 15", "style 0", "style blob", "opacity", "opacity much", "opacity nan", "dance"}) {
             problem.clear();
             QVERIFY2(!backend.command(wrong, &problem), wrong);
             QVERIFY(!problem.isEmpty());
         }
+    }
+
+    void bassSpeedsUpTheFlight() {
+        QTemporaryDir dir;
+        auto flown = [&](float loud) {
+            Ring ring;
+            Backend backend(&ring, dir.filePath("wavelay.conf"));
+            std::vector<float> tone(800 * 2);
+            double last = 0;
+            for (int frame = 0; frame < 180; ++frame) {
+                for (int i = 0; i < 800; ++i)
+                    tone[i * 2] = tone[i * 2 + 1] = loud * std::sin(2 * float(M_PI) * 60 * (frame * 800 + i) / 48000);
+                ring.write(tone.data(), 800);
+                backend.tick(1 / 60.);
+                if (backend.travel() <= last)
+                    return -1.; // Never back, never still.
+                last = backend.travel();
+            }
+            return last;
+        };
+        const double quiet = flown(0), loud = flown(.6f);
+        QVERIFY(quiet > 0);
+        QVERIFY2(loud > quiet * 2, qPrintable(QStringLiteral("%1 %2").arg(quiet).arg(loud)));
     }
 
     void newPicturesJoinTheOthers() {
@@ -519,11 +545,11 @@ private slots:
         const Ring ring;
         {
             Backend backend(&ring, path);
-            QCOMPARE(backend.autoStyles(), QList<int>({0, 3, 7, 8, 9}));
+            QCOMPARE(backend.autoStyles(), QList<int>({0, 3, 7, 8, 9, 10, 11, 12, 13}));
             backend.setAutoStyle(8, false);
         }
         Backend again(&ring, path); // Taken out once, it stays out.
-        QCOMPARE(again.autoStyles(), QList<int>({0, 3, 7, 9}));
+        QCOMPARE(again.autoStyles(), QList<int>({0, 3, 7, 9, 10, 11, 12, 13}));
     }
 
     void strikesFollowTheHits() {
@@ -688,10 +714,25 @@ private slots:
         QCOMPARE(changes.count(), 6);
         QCOMPARE(met.size(), 6);
 
+        // The cover's colors take their turn, but only when there is a cover.
+        auto seen = [&] {
+            QSet<int> palettes;
+            for (int i = 0; i < backend.paletteCount(); ++i) {
+                play(5.05);
+                palettes << backend.palette();
+            }
+            return palettes;
+        };
+        backend.setAutoShuffle(false);
+        QVERIFY(!seen().contains(Backend::CoverPalette));
+        backend.setCoverReady(true);
+        QCOMPARE(seen().size(), backend.paletteCount());
+        changes.clear();
+
         // Held while a palette is being edited, and still in a silence.
         backend.setProperty("autoHeld", true);
         play(6);
-        QCOMPARE(changes.count(), 6);
+        QCOMPARE(changes.count(), 0);
     }
 
     void autoModeWaitsForTheBeat() {
@@ -865,8 +906,17 @@ private slots:
             for (const QString &name : colors)
                 QVERIFY2(QColor(name).value() > 190, qPrintable(name));
         }
-        for (const QString &name : Cover::colorsOf(painted({Qt::black, Qt::gray})))
-            QVERIFY(QColor(name).hsvSaturation() < 50);
+        // And whatever the cover, it's a gradient, never plain white: not from
+        // black and white, nor from colors that would mix to it.
+        for (const QList<QColor> &stripes : QList<QList<QColor>>{{Qt::black, Qt::gray}, {Qt::white}, {QColor("#d01010"), QColor("#10d0d0")},
+                                                                 {QColor("#e0c020"), QColor("#2030e0")}, {QColor("#200404")}}) {
+            const QStringList colors = Cover::colorsOf(painted(stripes));
+            for (const QString &name : colors)
+                QVERIFY2(QColor(name).hsvSaturation() > 70, qPrintable(colors.join(' ')));
+            const int apart = std::abs(QColor(colors.first()).hsvHue() - QColor(colors.last()).hsvHue());
+            QVERIFY2(std::min(apart, 360 - apart) > 30, qPrintable(colors.join(' ')));
+        }
+        QCOMPARE(Cover::colorsOf(painted({Qt::black, Qt::gray})), Cover::colorsOf(painted({Qt::black, Qt::gray})));
         QVERIFY(Cover::colorsOf({}).isEmpty());
 
         // Over the network, as Spotify's come.
@@ -874,12 +924,13 @@ private slots:
         QBuffer buffer(&png);
         buffer.open(QIODevice::WriteOnly);
         painted({QColor("#d02020")}).save(&buffer, "PNG");
+        bool up = true;
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         connect(&server, &QTcpServer::newConnection, &server, [&] {
             QTcpSocket *socket = server.nextPendingConnection();
-            connect(socket, &QTcpSocket::readyRead, socket, [&png, socket] {
-                const bool found = socket->readAll().startsWith("GET /cover ");
+            connect(socket, &QTcpSocket::readyRead, socket, [&png, &up, socket] {
+                const bool found = up && socket->readAll().startsWith("GET /cover ");
                 socket->write(found ? "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(png.size()) + "\r\n\r\n" + png
                                     : QByteArray("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
                 socket->disconnectFromHost();
@@ -891,8 +942,19 @@ private slots:
         cover.setUrl(QUrl(address + "cover")); // Skipped to the next song.
         QTRY_COMPARE(cover.colors().size(), 5);
         QVERIFY(hasHue(cover.colors(), 0));
+        // Skipping on while one is loading doesn't flash other colors, and what
+        // can't be loaded now is tried again.
+        QSignalSpy changes(&cover, &Cover::changed);
         cover.setUrl(QUrl(address + "missing"));
-        QTRY_VERIFY(cover.colors().isEmpty());
+        up = false;
+        cover.setUrl(QUrl(address + "cover"));
+        QTest::qWait(300);
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(cover.colors().size(), 5);
+        painted({QColor("#2040e0")}).save([&] { png.clear(); buffer.seek(0); return &buffer; }(), "PNG");
+        up = true;
+        QTRY_COMPARE_WITH_TIMEOUT(changes.count(), 1, 6000);
+        QVERIFY(!hasHue(cover.colors(), 0));
         cover.setUrl(QUrl("ftp://example.invalid/cover"));
         QVERIFY(cover.colors().isEmpty());
     }
@@ -1289,7 +1351,7 @@ private slots:
 
         // A palette of one's own: made, picked by eye, typed in, named, deleted.
         QTest::keyClick(window, Qt::Key_N);
-        QCOMPARE(backend.palette(), 6);
+        QCOMPARE(backend.palette(), 5);
         QTRY_VERIFY(item(root, "editor"));
         QTest::qWait(50);
         QVERIFY(!item(root, "styles") && !item(root, "style0")->isVisible());
@@ -1328,9 +1390,9 @@ private slots:
         QTRY_VERIFY(item(root, "removePalette"));
         QTest::qWait(50);
         click("removePalette");
-        QCOMPARE(backend.paletteCount(), 7); // It asks first.
+        QCOMPARE(backend.paletteCount(), 6); // It asks first.
         click("removePalette");
-        QCOMPARE(backend.paletteCount(), 6);
+        QCOMPARE(backend.paletteCount(), 5);
         QCOMPARE(backend.palette(), 0);
         QTRY_VERIFY(!item(root, "editor"));
 
@@ -1339,11 +1401,16 @@ private slots:
             QTest::keyClick(window, Qt::Key(Qt::Key_1 + i));
         QCOMPARE(backend.style(), 8);
         QTest::keyClick(window, Qt::Key_0);
+        QCOMPARE(backend.style(), 9);
+        for (int i = 0; i < 4; ++i) {
+            QTest::keyClick(window, Qt::Key(Qt::Key_1 + i), Qt::ShiftModifier);
+            QCOMPARE(backend.style(), 10 + i);
+        }
         auto *first = item(root, "first"), *second = item(root, "second");
         QVERIFY(first->isVisible() && second->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(!stage->property("changing").toBool(), 4000);
         QVERIFY(first->isVisible() != second->isVisible());
-        QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 9);
+        QCOMPARE((first->isVisible() ? first : second)->property("style").toInt(), 13);
 
         // The song's name has an opacity of its own, and changes with the song.
         auto *song = item(root, "songTitle"), *one = item(song, "firstTitle"), *two = item(song, "secondTitle");
@@ -1373,6 +1440,17 @@ private slots:
         QVERIFY(!backend.titlePulse() && !backend.titleColors());
         QTRY_COMPARE(song->property("pulse").toDouble(), 0.);
         QTRY_COMPARE(song->property("swell").toDouble(), 0.);
+        // The line under the title moves on its own, whatever the words do.
+        auto *line = item(song, "progress");
+        QVERIFY(line && line->property("pulse").toDouble() == 1);
+        QTest::keyClick(window, Qt::Key_Z);
+        QTRY_COMPARE(line->property("pulse").toDouble(), 0.);
+        QTest::keyClick(window, Qt::Key_B);
+        QTRY_COMPARE(song->property("swell").toDouble(), 1.);
+        QCOMPARE(line->property("pulse").toDouble(), 0.);
+        QTest::keyClick(window, Qt::Key_B);
+        QTest::keyClick(window, Qt::Key_Z);
+        QVERIFY(backend.progressPulse() && !backend.titlePulse());
 
         // Song and clock are dragged on their own, and stay where they are
         // whatever the picture does.
@@ -1410,7 +1488,6 @@ private slots:
         QVERIFY(std::abs(panel->x() - panelAt.x() - 40) < 2);
 
         // A line for how far the song is, as long as somebody knows.
-        auto *line = item(song, "progress");
         QVERIFY(line && line->isVisible());
         nowPlaying.setSong("Radio", "Everybody");
         QTRY_VERIFY(!line->isVisible());

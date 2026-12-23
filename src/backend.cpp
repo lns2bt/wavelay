@@ -54,10 +54,11 @@ Backend::~Backend() {
 }
 
 QStringList Backend::styleNames() {
-    return {"aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit", "eclipse", "galaxy", "meteors"};
+    return {"aurora", "bars", "line", "wave", "spectrogram", "horizon", "orbit", "eclipse", "galaxy", "meteors",
+            "blackhole", "saturn", "nebula", "warp"};
 }
 
-QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "white", "rainbow", "cover"}; }
+QStringList Backend::paletteNames() { return {"aurora", "sunrise", "theme", "rainbow", "cover"}; }
 
 void Backend::load() {
     // Whatever a hand-edited file holds goes through the same limits as the UI.
@@ -96,6 +97,7 @@ void Backend::load() {
     setTitleShade(m_settings.value("titleShade", .4).toDouble());
     setTitleColors(m_settings.value("titleColors", true).toBool());
     setTitlePulse(m_settings.value("titlePulse", false).toBool());
+    setProgressPulse(m_settings.value("progressPulse", true).toBool());
     setShowClock(m_settings.value("clock", true).toBool());
     setShowProgress(m_settings.value("progress", true).toBool());
     setShowMoon(m_settings.value("moon", true).toBool());
@@ -149,6 +151,7 @@ void Backend::save() {
     m_settings.setValue("titleShade", m_titleShade);
     m_settings.setValue("titleColors", m_titleColors);
     m_settings.setValue("titlePulse", m_titlePulse);
+    m_settings.setValue("progressPulse", m_progressPulse);
     m_settings.setValue("titleX", m_titlePlace.x());
     m_settings.setValue("titleY", m_titlePlace.y());
     m_settings.setValue("clockX", m_clockPlace.x());
@@ -178,6 +181,7 @@ void Backend::resetSettings() {
     setTitleShade(.4);
     setTitleColors(true);
     setTitlePulse(false);
+    setProgressPulse(true);
     setTitlePlace(titleIn(DefaultRegion));
     setClockPlace(clockIn(DefaultRegion));
     setShowClock(true);
@@ -393,12 +397,11 @@ void Backend::autoNext() {
         }
     }
     setStyle(next);
-    // The cover's colors change with the song, and are only fetched when they
-    // were asked for, so they neither give way to others nor come up here.
-    if (m_autoColors && m_palette != CoverPalette) {
+    // Without a cover its colors would only be the northern lights once more.
+    if (m_autoColors) {
         QList<int> palettes;
         for (int i = 1; i < paletteCount(); ++i)
-            if (const int palette = (m_palette + i) % paletteCount(); palette != CoverPalette)
+            if (const int palette = (m_palette + i) % paletteCount(); palette != CoverPalette || m_coverReady)
                 palettes << palette;
         setPalette(m_autoShuffle ? palettes.at(QRandomGenerator::global()->bounded(palettes.size())) : palettes.first());
     }
@@ -482,6 +485,14 @@ void Backend::setTitlePulse(bool pulse) {
     if (pulse == m_titlePulse)
         return;
     m_titlePulse = pulse;
+    m_saveSoon.start();
+    emit titleChanged();
+}
+
+void Backend::setProgressPulse(bool pulse) {
+    if (pulse == m_progressPulse)
+        return;
+    m_progressPulse = pulse;
     m_saveSoon.start();
     emit titleChanged();
 }
@@ -608,6 +619,11 @@ void Backend::tick(qreal seconds) {
     const int64_t now = m_playhead.advance(seconds, m_ring->written()) - int64_t(m_delay) * 48;
     m_ring->read(now, Analyzer::Window, m_leftSamples.data(), m_rightSamples.data());
     m_analyzer.update(m_leftSamples.data(), m_rightSamples.data(), seconds);
+
+    // Bass is the engine. It starts over now and then, before a float in the
+    // shader runs out of digits.
+    const double bass = m_analyzer.bass();
+    m_travel = std::fmod(m_travel + seconds * (.10 + .95 * bass * bass + .55 * m_analyzer.beat()), 4000);
 
     if (m_analyzer.loudness() > SilenceDb) {
         wake();
@@ -745,10 +761,11 @@ bool Backend::command(const QString &line, QString *problem) {
         if (!number(m_titleShade * 100, &value))
             return fail("title-shade takes a percentage, such as 60, +10 or -10");
         setTitleShade(value / 100);
-    } else if (verb == "pulse" || verb == "beat" || verb == "clock" || verb == "progress" || verb == "moon") {
+    } else if (verb == "pulse" || verb == "beat" || verb == "clock" || verb == "progress" || verb == "progress-pulse" || verb == "moon") {
         if (argument != "on" && argument != "off" && !argument.isEmpty())
             return fail(verb + " takes on or off");
-        const bool on = verb == "pulse" ? m_titleColors : verb == "beat" ? m_titlePulse : verb == "clock" ? m_showClock : verb == "progress" ? m_showProgress : m_showMoon;
+        const bool on = verb == "pulse" ? m_titleColors : verb == "beat" ? m_titlePulse : verb == "clock" ? m_showClock : verb == "progress" ? m_showProgress
+                        : verb == "progress-pulse" ? m_progressPulse : m_showMoon;
         const bool wanted = argument.isEmpty() ? !on : argument == "on";
         if (verb == "pulse")
             setTitleColors(wanted);
@@ -758,6 +775,8 @@ bool Backend::command(const QString &line, QString *problem) {
             setShowClock(wanted);
         else if (verb == "progress")
             setShowProgress(wanted);
+        else if (verb == "progress-pulse")
+            setProgressPulse(wanted);
         else
             setShowMoon(wanted);
     } else if (verb == "title-place" || verb == "clock-place") {

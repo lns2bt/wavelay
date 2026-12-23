@@ -61,6 +61,10 @@ ApplicationWindow {
     Key { sequence: "8"; onActivated: backend.style = 7 }
     Key { sequence: "9"; onActivated: backend.style = 8 }
     Key { sequence: "0"; onActivated: backend.style = 9 }
+    Key { sequence: "Shift+1"; onActivated: backend.style = 10 }
+    Key { sequence: "Shift+2"; onActivated: backend.style = 11 }
+    Key { sequence: "Shift+3"; onActivated: backend.style = 12 }
+    Key { sequence: "Shift+4"; onActivated: backend.style = 13 }
     MainKey { sequence: "C"; onActivated: backend.palette = (backend.palette + 1) % backend.paletteCount }
     Key { sequence: "+"; onActivated: backend.opacity += 0.05 }
     Key { sequence: "-"; onActivated: backend.opacity -= 0.05 }
@@ -85,6 +89,7 @@ ApplicationWindow {
     MainKey { sequence: "O"; onActivated: backend.showMoon = !backend.showMoon }
     MainKey { sequence: "P"; onActivated: backend.titleColors = !backend.titleColors }
     MainKey { sequence: "B"; onActivated: backend.titlePulse = !backend.titlePulse }
+    MainKey { sequence: "Z"; onActivated: backend.progressPulse = !backend.progressPulse }
     MainKey { sequence: "N"; onActivated: panel.newPalette() }
     MainKey { sequence: "E"; onActivated: panel.editPalette() }
     MainKey { sequence: "Tab"; onActivated: panel.firstField(); enabled: backend.editing && !win.typing && panel.editedPalette < 0 && !(win.activeFocusItem instanceof AbstractButton) }

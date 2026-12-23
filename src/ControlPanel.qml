@@ -15,8 +15,9 @@ Rectangle {
     signal full()
     signal dragged(real dx, real dy)
 
-    readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit"), qsTr("Eclipse"), qsTr("Galaxy"), qsTr("Meteors")]
-    readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("White"), qsTr("Rainbow"), qsTr("Album cover")]
+    readonly property var styles: [qsTr("Aurora"), qsTr("Bars"), qsTr("Line"), qsTr("Wave"), qsTr("Spectrogram"), qsTr("Horizon"), qsTr("Orbit"), qsTr("Eclipse"), qsTr("Galaxy"), qsTr("Meteors"),
+                                         qsTr("Black hole"), qsTr("Saturn"), qsTr("Nebula"), qsTr("Warp")]
+    readonly property var palettes: [qsTr("Northern lights"), qsTr("Sunrise"), qsTr("Omarchy theme"), qsTr("Rainbow"), qsTr("Album cover")]
 
     // The picture stays the same while its colors are being picked.
     onEditedPaletteChanged: backend.autoHeld = editedPalette >= 0
@@ -89,7 +90,7 @@ Rectangle {
                         required property int index
                         required property string modelData
                         objectName: "style" + index
-                        key: String((index + 1) % 10)
+                        key: index < 10 ? String((index + 1) % 10) : "⇧" + (index - 9)
                         text: modelData
                         current: backend.style === index
                         onClicked: backend.style = index
@@ -342,6 +343,14 @@ Rectangle {
                     onClicked: backend.showProgress = !backend.showProgress
                 }
                 PanelButton {
+                    objectName: "progressPulse"
+                    key: "Z"
+                    text: qsTr("Pulse progress")
+                    toggle: true
+                    on: backend.progressPulse
+                    onClicked: backend.progressPulse = !backend.progressPulse
+                }
+                PanelButton {
                     objectName: "showClock"
                     key: "K"
                     text: qsTr("Clock")
@@ -466,12 +475,12 @@ Rectangle {
                 rowSpacing: 4
                 Repeater {
                     model: [
-                        "1 – 0", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
+                        "1 – 0, ⇧1 – ⇧4", qsTr("Choose the picture"), "A", qsTr("Change by itself"), "Tab", qsTr("Type in numbers"),
                         "C", qsTr("Next colors"), "N", qsTr("New colors"), "E", qsTr("Edit your colors"),
                         "+  −", qsTr("Opacity"), "D", qsTr("Darken video"), "F", qsTr("Fill screen"),
                         "← ↑ ↓ →", qsTr("Move"), "Shift + ← ↑ ↓ →", qsTr("Resize"), "T", qsTr("Song title"),
                         "L", qsTr("Song progress"), "K", qsTr("Clock"), "O", qsTr("Moon"),
-                        "P", qsTr("Pulse colors"), "B", qsTr("Swell on the beat")
+                        "P", qsTr("Pulse colors"), "B", qsTr("Swell on the beat"), "Z", qsTr("Pulse progress")
                     ]
                     delegate: Label {
                         required property int index

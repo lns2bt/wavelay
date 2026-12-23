@@ -33,8 +33,8 @@ Started again, it switches the running overlay to edit mode and back.
 Commands for a running overlay:
   edit              switch edit mode on or off (starts wavelay if it isn't running)
   style <name>      aurora, bars, line, wave, spectrogram, horizon, orbit, eclipse,
-                    galaxy, meteors, next, previous
-  palette <name>    aurora, sunrise, theme, white, rainbow, cover, next, previous, or your own
+                    galaxy, meteors, blackhole, saturn, nebula, warp, next, previous
+  palette <name>    aurora, sunrise, theme, rainbow, cover, next, previous, or your own
   auto <n>          change the picture every n seconds; also: on, off
   opacity <n>       in percent: 70, +10, -10
   title <n>         show the song's title at this opacity in percent; also: on, off
@@ -45,6 +45,7 @@ Commands for a running overlay:
   pulse <on|off>    let the colors of title and clock pulse with the music
   beat <on|off>     let them swell and glow on the beat as well
   progress <on|off> show how far the song is
+  progress-pulse <on|off>  let that line move with the music
   clock <on|off>    show the time
   moon <on|off>     show the moon and its phase
   shade <n>         how much to darken the video behind, in percent
@@ -125,6 +126,7 @@ int main(int argc, char *argv[]) {
     NowPlaying nowPlaying;
     Cover cover;
     Backend backend(demo ? &tune.ring() : &capture.ring());
+    QObject::connect(&cover, &Cover::changed, &backend, [&] { backend.setCoverReady(!cover.colors().isEmpty()); });
     QObject::connect(&backend, &Backend::quitRequested, &app, &QCoreApplication::quit);
     if (demo) {
         tune.start();
@@ -150,13 +152,18 @@ int main(int argc, char *argv[]) {
         QObject::connect(&backend, &Backend::silenced, &capture, &Capture::listenForSound);
         capture.listenForSound();
         capture.start();
-        // Fetched only while its colors are wanted, and kept through a pause.
+        // Fetched only while its colors are used, may come up by themselves, or can
+        // be seen to choose them, and kept through a pause.
         auto follow = [&] {
-            if (backend.palette() == Backend::CoverPalette && !nowPlaying.title().isEmpty())
+            const bool wanted = backend.palette() == Backend::CoverPalette || backend.editing()
+                                || (backend.autoMode() && backend.autoColors());
+            if (wanted && !nowPlaying.title().isEmpty())
                 cover.setUrl(QUrl(nowPlaying.art()));
         };
         QObject::connect(&nowPlaying, &NowPlaying::changed, &cover, follow);
         QObject::connect(&backend, &Backend::paletteChanged, &cover, follow);
+        QObject::connect(&backend, &Backend::editingChanged, &cover, follow);
+        QObject::connect(&backend, &Backend::autoChanged, &cover, follow);
         nowPlaying.start(QDBusConnection::sessionBus());
     }
     // The first start opens ready to be placed, later ones just play.

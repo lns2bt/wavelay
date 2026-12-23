@@ -30,6 +30,10 @@
   "Left": "Left",
   "Line": "Line",
   "Meteors": "Meteors",
+  "Black hole": "Black hole",
+  "Saturn": "Saturn",
+  "Nebula": "Nebula",
+  "Warp": "Warp",
   "Moon": "Moon",
   "Move": "Move",
   "My colors": "My colors",
@@ -47,6 +51,7 @@
   "Orbit": "Orbit",
   "Pictures": "Pictures",
   "Pulse colors": "Pulse colors",
+  "Pulse progress": "Pulse progress",
   "Quit": "Quit",
   "Rainbow": "Rainbow",
   "Random order": "Random order",
@@ -70,6 +75,5 @@
   "Type in numbers": "Type in numbers",
   "Wave": "Wave",
   "Wavelay is waiting for sound. Start it again to adjust it.": "Wavelay is waiting for sound. Start it again to adjust it.",
-  "White": "White",
   "Width": "Width"
 }
